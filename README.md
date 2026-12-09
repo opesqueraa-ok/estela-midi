@@ -11,8 +11,14 @@ A browser app for making music visualizers: MIDI notes over an animated backgrou
 
 ## How to use it
 
-1. Load your MIDI, your background (image, GIF or video) and your audio (mp3 or wav). You can also drag files onto the stage.
-2. Adjust notes, background, audio visualizer, blob tracking and the reaction to sound in the side panel. Your settings save themselves in your browser.
+The side panel has three tabs, and only one section opens at a time:
+
+- **Clips**: add, name, trim, reorder or drop background clips, and pick each clip's speed (free, fitted to the BPM, or a key moment that lands on a hit). Time effects live here too.
+- **Sync**: BPM, which clip plays on each MIDI hit (one note per clip, or click a hit's dot under the timeline to choose its clip) and the key moment with its MIDI magnet.
+- **General**: files, export, notes, audio visualizer, background, blob tracking, reaction to sound, tracks and saved presets.
+
+1. Load your background (image, GIF or video), your audio (mp3 or wav) and your MIDI. You can also drag files onto the stage.
+2. Adjust everything in the side panel. Your settings save themselves in your browser. While paused, clips stay on their frame.
 3. Under **Export video**, pick the format (YouTube, Reels, Instagram feed, etc.), quality and frame rate, then press **Export MP4 video**. The video is built frame by frame, so it comes out smooth even on a slow computer.
 
 The button at the top right switches the interface between English and Spanish.
