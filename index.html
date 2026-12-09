@@ -47,14 +47,20 @@ body.clean #panel,body.clean #transport{display:none}
 body.clean #showUi{display:block}
 
 #transport{grid-column:1;grid-row:2;display:flex;flex-wrap:wrap;align-items:center;gap:10px 14px;padding:10px 16px;background:var(--panel);border-top:1px solid var(--line)}
-#seekWrap{flex:1 1 220px;min-width:140px;display:flex;flex-direction:column;gap:3px}
+#seekWrap{flex:1 1 220px;min-width:140px;display:flex;flex-direction:column;gap:3px;position:relative}
 #seek{width:100%}
-#tl{width:100%;height:14px;display:block;cursor:pointer}
+#tl{width:100%;height:22px;display:block;cursor:pointer}
+#tlMenu{position:absolute;bottom:calc(100% + 6px);z-index:7;background:var(--panel);border:1px solid var(--accent);border-radius:10px;padding:8px;display:flex;flex-direction:column;gap:5px;min-width:190px;max-height:320px;overflow-y:auto;box-shadow:0 8px 24px rgba(0,0,0,.5)}
+#tlMenu[hidden]{display:none}
+#tlMenu p{margin:0 0 2px;font-size:12px;color:var(--muted)}
+#tlMenu button{display:flex;gap:8px;align-items:center;text-align:left;padding:5px 8px;font-size:12px}
+#tlMenu button.on{border-color:var(--accent);color:var(--accent)}
+#tlMenu .sw{width:10px;height:10px;border-radius:3px;flex:none}
 #time{font:500 13px var(--font-mono);font-variant-numeric:tabular-nums;color:var(--muted);white-space:nowrap}
 #msg{flex:1 1 100%;color:var(--accent-2);font-size:13px;min-height:0}
 #msg:empty{display:none}
 
-#panel{grid-column:2;grid-row:1 / span 2;background:var(--panel);border-left:1px solid var(--line);overflow-y:auto;padding:18px 16px 28px;display:flex;flex-direction:column;gap:14px}
+#panel{position:relative;grid-column:2;grid-row:1 / span 2;background:var(--panel);border-left:1px solid var(--line);overflow-y:auto;padding:18px 16px 28px;display:flex;flex-direction:column;gap:14px}
 h1{font:700 26px/1.05 var(--font-display);margin:0;letter-spacing:-.01em;text-wrap:balance}
 h1 span{color:var(--accent)}
 .lead{margin:0;color:var(--muted);font-size:13px}
@@ -119,6 +125,18 @@ button.rec{background:var(--accent-2);border-color:var(--accent-2);color:#2a0d1a
 p.sub{margin:6px 0 0;font:600 14px var(--font-display)}
 button.mini.on{border-color:var(--accent);color:var(--accent)}
 .row input[type=text]{grid-column:1 / -1}
+#tabs{display:grid;grid-template-columns:repeat(3,1fr);gap:4px;background:var(--ink);border:1px solid var(--line);border-radius:10px;padding:4px;position:sticky;top:-18px;z-index:3}
+#tabs button{border:0;background:none;padding:8px 4px;font:600 13px var(--font-display);color:var(--muted);border-radius:7px}
+#tabs button[aria-selected=true]{background:var(--raise);color:var(--accent)}
+#panel details[data-tab]{display:none}
+#panel[data-tab=clips] details[data-tab=clips],#panel[data-tab=sync] details[data-tab=sync],#panel[data-tab=gen] details[data-tab=gen]{display:block}
+.clipRow{cursor:pointer;border-radius:7px;padding:3px 4px}
+.clipRow.sel{background:var(--raise);outline:1px solid var(--accent)}
+.clipRow .nm small{color:var(--muted);font-size:11px}
+.clipEd{border:1px solid var(--accent);border-radius:8px;padding:10px;display:flex;flex-direction:column;gap:10px;background:var(--panel)}
+.seg3{display:grid;grid-template-columns:repeat(3,1fr);gap:4px}
+.seg3 button{padding:6px 4px;font-size:12px}
+.seg3 button.on{border-color:var(--accent);color:var(--accent);background:var(--ink)}
 @media (max-width:820px){
   html,body{height:auto}
   body{display:flex;flex-direction:column;min-height:100%}
@@ -140,7 +158,7 @@ button.mini.on{border-color:var(--accent);color:var(--accent)}
 
 <div id="transport">
   <button id="play" class="primary" type="button"></button>
-  <div id="seekWrap"><input id="seek" type="range" min="0" max="1" step="0.01" value="0"><canvas id="tl"></canvas></div>
+  <div id="seekWrap"><input id="seek" type="range" min="0" max="1" step="0.01" value="0"><canvas id="tl"></canvas><div id="tlMenu" hidden></div></div>
   <span id="time">0:00 / 0:00</span>
   <button id="clean" type="button" data-t="clean"></button>
   <button id="full" type="button" data-t="full"></button>
@@ -156,14 +174,47 @@ button.mini.on{border-color:var(--accent);color:var(--accent)}
     <p class="lead" data-t="lead"></p>
   </div>
 
-  <details open>
+  <div id="tabs" role="tablist">
+    <button type="button" role="tab" data-tab="clips" data-t="tabClips"></button>
+    <button type="button" role="tab" data-tab="sync" data-t="tabSync"></button>
+    <button type="button" role="tab" data-tab="gen" data-t="tabGen"></button>
+  </div>
+
+  <!-- Pestaña 1: clips -->
+  <details data-tab="clips">
+    <summary data-t="clipsT"></summary>
+    <div class="body"><div id="clipsBox" class="stack"></div><div id="ctl-clip" class="stack"></div></div>
+  </details>
+
+  <details data-tab="clips">
+    <summary data-t="fxT"></summary>
+    <div class="body"><div id="clipFx" class="stack"></div></div>
+  </details>
+
+  <!-- Pestaña 2: sincronía -->
+  <details data-tab="sync">
+    <summary data-t="syncT"></summary>
+    <div class="body">
+      <div id="ctl-sync" class="stack"></div>
+      <p class="hint" id="syncInfo"></p>
+      <p class="hint" data-t="syncHint"></p>
+    </div>
+  </details>
+
+  <details data-tab="sync">
+    <summary data-t="cutsT"></summary>
+    <div class="body"><div id="cutsBox" class="stack"></div></div>
+  </details>
+
+  <details data-tab="sync">
+    <summary data-t="cueT"></summary>
+    <div class="body"><div id="cueBox" class="stack"></div><div id="ctl-sync2" class="stack"></div></div>
+  </details>
+
+  <!-- Pestaña 3: general -->
+  <details data-tab="gen">
     <summary data-t="files"></summary>
     <div class="body">
-      <div class="file">
-        <label class="filebtn"><span data-t="loadMidi"></span><input id="fMidi" type="file" accept=".mid,.midi,audio/midi"></label>
-        <small id="nMidi"></small>
-      </div>
-      <button id="rmMidi" type="button" data-t="rmMidi"></button>
       <div class="file">
         <label class="filebtn"><span data-t="loadImg"></span><input id="fImg" type="file" accept="image/*,video/mp4,video/webm,video/quicktime,.mp4,.webm,.mov,.gif"></label>
         <small id="nImg"></small>
@@ -172,18 +223,17 @@ button.mini.on{border-color:var(--accent);color:var(--accent)}
         <label class="filebtn"><span data-t="loadAud"></span><input id="fAud" type="file" accept="audio/*"></label>
         <small id="nAud"></small>
       </div>
+      <div class="file">
+        <label class="filebtn"><span data-t="loadMidi"></span><input id="fMidi" type="file" accept=".mid,.midi,audio/midi"></label>
+        <small id="nMidi"></small>
+      </div>
       <button id="rmAud" type="button" data-t="rmAud" hidden></button>
       <div id="ctl-files" class="stack"></div>
       <p class="hint" data-t="dropHint"></p>
     </div>
   </details>
 
-  <details open>
-    <summary data-t="clipsT"></summary>
-    <div class="body"><div id="clipsBox" class="stack"></div></div>
-  </details>
-
-  <details open>
+  <details data-tab="gen">
     <summary data-t="video"></summary>
     <div class="body">
       <div id="ctl-rec" class="stack"></div>
@@ -195,27 +245,15 @@ button.mini.on{border-color:var(--accent);color:var(--accent)}
     </div>
   </details>
 
-  <details open>
-    <summary data-t="presets"></summary>
+  <details data-tab="gen">
+    <summary data-t="notes"></summary>
     <div class="body">
-      <select id="pSel" aria-label="Presets"></select>
-      <div class="pair">
-        <input id="pName" type="text" maxlength="40">
-        <button id="pSave" type="button" data-t="save"></button>
-      </div>
-      <button id="pDel" type="button" data-t="del"></button>
-      <button id="pExp" type="button" data-t="expP"></button>
-      <label class="filebtn"><span data-t="impP"></span><input id="fPre" type="file" accept=".json,application/json"></label>
-      <p class="hint" data-t="presetHint"></p>
+      <button id="rmMidi" type="button" data-t="rmMidi"></button>
+      <div id="ctl-notes" class="stack"></div>
     </div>
   </details>
 
-  <details open>
-    <summary data-t="notes"></summary>
-    <div class="body" id="ctl-notes"></div>
-  </details>
-
-  <details open>
+  <details data-tab="gen">
     <summary data-t="waveT"></summary>
     <div class="body">
       <div id="ctl-wave1" class="stack"></div>
@@ -229,39 +267,41 @@ button.mini.on{border-color:var(--accent);color:var(--accent)}
     </div>
   </details>
 
-  <details open>
+  <details data-tab="gen">
     <summary data-t="bg"></summary>
     <div class="body"><div id="ctl-bg" class="stack"></div><div id="paintBox" class="stack"></div></div>
   </details>
 
-  <details open>
+  <details data-tab="gen">
     <summary data-t="blobT"></summary>
     <div class="body" id="ctl-blob"></div>
   </details>
 
-  <details open>
-    <summary data-t="syncT"></summary>
-    <div class="body">
-      <div id="ctl-sync" class="stack"></div>
-      <div id="ctl-clip" class="stack"></div>
-      <div id="clipFit" class="stack"></div>
-      <div id="ctl-sync2" class="stack"></div>
-      <p class="hint" id="syncInfo"></p>
-      <div id="clipFx" class="stack"></div>
-      <p class="hint" data-t="syncHint"></p>
-    </div>
-  </details>
-
-  <details open>
+  <details data-tab="gen">
     <summary data-t="reactT"></summary>
     <div class="body" id="ctl-react"></div>
   </details>
 
-  <details open>
+  <details data-tab="gen">
     <summary data-t="tracksT"></summary>
     <div class="body">
       <div class="tracks" id="tracks"></div>
       <p class="hint" data-t="trHint"></p>
+    </div>
+  </details>
+
+  <details data-tab="gen">
+    <summary data-t="presets"></summary>
+    <div class="body">
+      <select id="pSel" aria-label="Presets"></select>
+      <div class="pair">
+        <input id="pName" type="text" maxlength="40">
+        <button id="pSave" type="button" data-t="save"></button>
+      </div>
+      <button id="pDel" type="button" data-t="del"></button>
+      <button id="pExp" type="button" data-t="expP"></button>
+      <label class="filebtn"><span data-t="impP"></span><input id="fPre" type="file" accept=".json,application/json"></label>
+      <p class="hint" data-t="presetHint"></p>
     </div>
   </details>
 
@@ -2187,11 +2227,11 @@ if (typeof module === "object" && typeof module.exports === "object") Object.ass
 const S = {
   view:'h', zoom:6, band:0.72, notesY:0.5, wave:false, waveY:0.78, waveH:0.8, waveMs:55, waveW:2, waveGlow:1, waveA:0.9, waveColor:'#ffffff', waveTrig:true, waveMode:'wave', waveDir:'sweep', waveSpan:3, waveBoxW:0.6, waveBoxH:0.25, waveX:0.5, waveFade:true, thick:0.82, futureA:0.62, pastA:0.2, glow:1, round:true, sparks:true, line:true, palette:'neon',
   bgMode:0, amt:0.6, speed:1, react:1, pulse:0.6, rgb:0.35, dim:0.35, sat:1, vig:0.6, src:'midi',
-  aspect:'16:9', loop:true, vol:0.7, offset:0, recQ:1080, recFps:60, mediaRate:1,
+  aspect:'16:9', loop:true, vol:0.7, offset:0, recQ:1080, recFps:60,
   noteStyle:'solid', showNotes:true, notesBlend:'normal', waveBlend:'normal', wavePanel:'none', specStyle:'bars', specBars:48, stereoStyle:'dots',
   filter:'none', reactBand:'bass', shake:0, flash:0, hue:0, blobs:false, blobN:8, blobColor:'#ffffff',
   durMode:'audio', trimOn:false, trimA:0, trimB:30, bpm:140, bpb:4, gridStart:0, metro:false,
-  syncOn:false, cue:0, hitMode:'beat', hitBar:1, hitBeat:3, hitTime:0, syncRep:1, syncFit:false,
+  hitMode:'beat', hitBar:1, hitBeat:3, hitTime:0, syncRep:1, magnet:true,
   waveMode:'osc', waveColor2:'#c7a6ff', waveColorMode:'solid', oscStyle:'line', oscChan:'mono', oscSmooth:0, oscTrail:0,
   waveStyle:'fill', waveMetric:'peak', waveBarW:4, sgMap:'color', sgGain:0, sgContrast:1, sgRangeF:'full', sgBands:96, sgScale:'log',
   liqScale:1, liqFlow:0, liqDir:0, liqMask:false,
@@ -2278,8 +2318,8 @@ es:{
  c_blobs:'Blob tracking (cuadros que siguen las luces)',c_blobN:'Cantidad de cuadros',c_blobColor:'Color de los cuadros',
  c_reactBand:'Qué parte del audio',o_reactBand_bass:'Graves (bombo, 808)',o_reactBand_mid:'Medios (voces, melodía)',o_reactBand_high:'Agudos (hi-hats, platillos)',o_reactBand_full:'Todo el audio',
  c_shake:'Sacudida de cámara',c_flash:'Destello',c_hue:'Cambio de color',
- syncT:'Ritmo y sincronía (BPM)',
- syncHint:'Pon el BPM de tu beat y dónde empieza el compás 1 (si exportaste desde el inicio en FL, es 0). Activa el metrónomo para comprobar que cuadra. Luego mueve "Momento clave del clip" hasta ver la explosión en el fondo y elige en qué compás y tiempo debe caer. En trap a 140 BPM el snare suele caer en el tiempo 3 de cada compás.',
+ syncT:'Ritmo (BPM)',
+ syncHint:'Pon el BPM de tu beat. Si exportaste desde el inicio en FL, "Dónde empieza el compás 1" es 0. El metrónomo sirve para comprobar que cuadra.',
  c_bpm:'BPM',tap:'Marcar BPM con toques',c_bpb:'Tiempos por compás',o_bpb_3:'3 (3/4)',o_bpb_4:'4 (4/4)',
  c_gridStart:'Dónde empieza el compás 1',here:'Usar la posición actual',hereBeat:'Usar el tiempo más cercano a la posición actual',
  c_metro:'Metrónomo al reproducir (no sale en el video)',
@@ -2291,7 +2331,7 @@ es:{
  c_syncFit:'Ajustar la velocidad del clip al BPM',
  syncInfo:'El momento clave cae en',beatLen:'1 tiempo =',barLen:'1 compás =',speedX:'velocidad del clip',noMedia:'carga un GIF o video de fondo para sincronizarlo',
  c_durMode:'Duración del video',o_durMode_audio:'Igual al audio principal',o_durMode_longest:'Lo más largo (audio, MIDI o visualizador)',
- c_trimOn:'Exportar solo un tramo',c_trimA:'Desde',c_trimB:'Hasta',durInfo:'El video durará',
+ c_trimOn:'Exportar solo una parte de la canción (no completa)',c_trimA:'Desde',c_trimB:'Hasta',durInfo:'El video durará',
  blobT:'Blob tracking',c_blobs:'Activar blob tracking',
  c_oscStyle:'Estilo',o_oscStyle_line:'Línea',o_oscStyle_fill:'Línea con relleno',o_oscStyle_mirror:'Espejo (simétrico)',o_oscStyle_dots:'Puntos',o_oscStyle_bars:'Barras',
  c_oscChan:'Canales',o_oscChan_mono:'Una línea (mezcla)',o_oscChan_lr:'Izquierdo y derecho (dos líneas)',
@@ -2329,7 +2369,7 @@ es:{
  c_clipLoop:'Cómo se repite el clip',o_clipLoop_loop:'En loop (vuelve al inicio)',o_clipLoop_pingpong:'Ida y vuelta (back and forth)',
  fitNow:'Tu clip dura {d} s por vuelta; a velocidad ×{r} dura {c} s = {n} tiempos.',fitClean:'Ya cae en un tiempo exacto.',fitDirty:'No cae en un tiempo exacto, así que el corte se nota. Toca una opción para ajustar la velocidad:',
  fitBtn:'{t} s · {n} · velocidad ×{r}',fitAuto:'Con "Ajustar la velocidad del clip al BPM" activo, la velocidad se calcula sola.',bar1:'compás',barN:'compases',beat1:'tiempo',beatN:'tiempos',
- fxT:'Efectos de tiempo del clip',fxNoMedia:'Carga un GIF o video de fondo para usar efectos de tiempo.',fxType:'Efecto',
+ fxT:'Efectos de tiempo',fxNoMedia:'Carga un GIF o video de fondo para usar efectos de tiempo.',fxType:'Efecto',
  fx_stutter:'Stutter (repite un trozo)',fx_back:'Ida y vuelta',fx_fast:'Rápido',fx_reverse:'Al revés',fx_freeze:'Congelar',
  fxLen:'Dura',fxEvery:'Repetir',fxOnce:'Solo una vez',fxSub:'Trozo','sub_0.125':'1/8 de tiempo','sub_0.25':'1/4 de tiempo','sub_0.5':'1/2 tiempo',sub_1:'1 tiempo',
  fxK:'Velocidad',fxDel:'Quitar',fxHere:'Mover a la posición actual',fxAdd:'Agregar efecto en la posición actual',
@@ -2355,7 +2395,24 @@ es:{
  segKeep:'Usar este clip',segItem:'Clip {n}: {a} → {b}',segSee:'Ver',segReplace:'Reemplazar por los {n} clips marcados',
  segHintFound:'Cada clip marcado queda como un clip aparte en la lista y entra en los cambios con el beat. Si salen cortes de más, baja la sensibilidad; si faltan, súbela.',
  segClose:'Cerrar el recorte',
- fx_jump:'Saltos (avanza a cortes)',fxJ:'Salto',jumpAuto:'Automático (recorre todo el clip)'
+ fx_jump:'Saltos (avanza a cortes)',fxJ:'Salto',jumpAuto:'Automático (recorre todo el clip)',
+ tabClips:'Clips',tabSync:'Sincronía',tabGen:'General',cutsT:'Qué clip sale en cada golpe',cueT:'Momento clave',
+ clipSelHint:'Toca un clip de la lista para ponerle nombre y elegir su velocidad. ✂ recorta, ↑ ↓ ordena y ✕ lo descarta.',
+ clipName:'Nombre del clip',clipNamePh:'Ej.: Explosión, Cara, Ciudad',c_clipMode:'Velocidad del clip',
+ mode_free:'Libre',mode_bpm:'Al BPM',mode_cue:'Momento clave',
+ modeHint_free:'Tú eliges la velocidad.',modeHint_bpm:'Cada vuelta del clip dura justo lo que elijas: si el clip es largo se acelera, si es corto se frena.',
+ modeHint_cue:'Una parte del clip (el momento clave) cae justo en el golpe; lo demás se reproduce normal.',
+ c_clipRate:'Velocidad',c_clipBeats:'Cada vuelta dura',clipBpmInfo:'El clip dura {d} s → queda a velocidad ×{r}',
+ c_clipCue:'Momento clave del clip (muévelo y mira el fondo)',
+ clipCueMulti:'El momento clave cae justo en el golpe MIDI que hace aparecer este clip.',clipCueOne:'En Sincronía → Momento clave eliges en qué golpe cae.',
+ c_clipPitch:'Sale cuando suena la nota',noNote:'Ninguna (se turna)',
+ asgT:'Una nota para cada clip',asgHint:'Cada vez que suena esa nota sale ese clip. Los clips sin nota se turnan en los demás golpes.',
+ pickHint:'Para un golpe en específico: haz clic en su punto en la barra de marcas (bajo la línea de tiempo) y elige el clip.',
+ tlMenuT:'Golpe en {t}: ¿qué clip sale?',tlAuto:'Automático (orden o nota)',tlGo:'Ir a este momento',clearOv:'Quitar mis elecciones por golpe ({n})',
+ c_magnet:'Imán: pegar al golpe MIDI más cercano',hereHit:'Usar el golpe MIDI más cercano a la posición actual',
+ cueNeedOne:'Esto es para cuando usas un solo clip. Con varios clips, el momento clave de cada clip cae en el golpe que lo hace aparecer (eliges el momento en la pestaña Clips).',
+ cueNeedMode:'Primero pon tu clip en modo "Momento clave" en la pestaña Clips.',
+ needClips:'Agrega 2 o más clips en la pestaña Clips y aquí eliges cuándo sale cada uno.'
 },
 en:{
  lead:'Your notes gliding over an image that moves with the music. A demo plays until you load your own files.',
@@ -2417,8 +2474,8 @@ en:{
  c_blobs:'Blob tracking (boxes that follow the lights)',c_blobN:'Number of boxes',c_blobColor:'Box color',
  c_reactBand:'Which part of the audio',o_reactBand_bass:'Lows (kick, 808)',o_reactBand_mid:'Mids (vocals, melody)',o_reactBand_high:'Highs (hi-hats, cymbals)',o_reactBand_full:'Whole audio',
  c_shake:'Camera shake',c_flash:'Flash',c_hue:'Color shift',
- syncT:'Rhythm and sync (BPM)',
- syncHint:'Enter your beat BPM and where bar 1 starts (if you exported from the start in FL, it is 0). Turn on the metronome to check it lines up. Then move "Key moment in the clip" until you see the explosion in the background, and pick the bar and beat where it should land. In trap at 140 BPM the snare usually lands on beat 3 of every bar.',
+ syncT:'Rhythm (BPM)',
+ syncHint:'Enter your beat BPM. If you exported from the start in FL, "Where bar 1 starts" is 0. The metronome helps you check it lines up.',
  c_bpm:'BPM',tap:'Tap to set BPM',c_bpb:'Beats per bar',o_bpb_3:'3 (3/4)',o_bpb_4:'4 (4/4)',
  c_gridStart:'Where bar 1 starts',here:'Use current position',hereBeat:'Use the beat closest to the current position',
  c_metro:'Metronome while playing (not in the video)',
@@ -2430,7 +2487,7 @@ en:{
  c_syncFit:'Fit the clip speed to the BPM',
  syncInfo:'The key moment lands at',beatLen:'1 beat =',barLen:'1 bar =',speedX:'clip speed',noMedia:'load a background GIF or video to sync it',
  c_durMode:'Video length',o_durMode_audio:'Same as the main audio',o_durMode_longest:'Longest (audio, MIDI or visualizer)',
- c_trimOn:'Export only a section',c_trimA:'From',c_trimB:'To',durInfo:'The video will last',
+ c_trimOn:'Export only part of the song (not all of it)',c_trimA:'From',c_trimB:'To',durInfo:'The video will last',
  blobT:'Blob tracking',c_blobs:'Turn on blob tracking',
  c_oscStyle:'Style',o_oscStyle_line:'Line',o_oscStyle_fill:'Filled line',o_oscStyle_mirror:'Mirror (symmetric)',o_oscStyle_dots:'Dots',o_oscStyle_bars:'Bars',
  c_oscChan:'Channels',o_oscChan_mono:'One line (mix)',o_oscChan_lr:'Left and right (two lines)',
@@ -2468,7 +2525,7 @@ en:{
  c_clipLoop:'How the clip repeats',o_clipLoop_loop:'Loop (back to the start)',o_clipLoop_pingpong:'Back and forth',
  fitNow:'Your clip lasts {d} s per loop; at speed ×{r} it lasts {c} s = {n} beats.',fitClean:'It already lands on an exact beat.',fitDirty:'It does not land on an exact beat, so the cut shows. Tap an option to adjust the speed:',
  fitBtn:'{t} s · {n} · speed ×{r}',fitAuto:'With "Fit the clip speed to the BPM" on, the speed is set automatically.',bar1:'bar',barN:'bars',beat1:'beat',beatN:'beats',
- fxT:'Clip time effects',fxNoMedia:'Load a background GIF or video to use time effects.',fxType:'Effect',
+ fxT:'Time effects',fxNoMedia:'Load a background GIF or video to use time effects.',fxType:'Effect',
  fx_stutter:'Stutter (repeats a slice)',fx_back:'Back and forth',fx_fast:'Fast',fx_reverse:'Reverse',fx_freeze:'Freeze',
  fxLen:'Lasts',fxEvery:'Repeat',fxOnce:'Once only',fxSub:'Slice','sub_0.125':'1/8 beat','sub_0.25':'1/4 beat','sub_0.5':'1/2 beat',sub_1:'1 beat',
  fxK:'Speed',fxDel:'Remove',fxHere:'Move to current position',fxAdd:'Add an effect at the current position',
@@ -2494,7 +2551,24 @@ en:{
  segKeep:'Use this clip',segItem:'Clip {n}: {a} → {b}',segSee:'View',segReplace:'Replace with the {n} checked clips',
  segHintFound:'Each checked clip becomes its own clip in the list and joins the beat switches. If it finds too many cuts, lower the sensitivity; if it misses some, raise it.',
  segClose:'Close trimming',
- fx_jump:'Jumps (skips ahead in cuts)',fxJ:'Jump',jumpAuto:'Automatic (covers the whole clip)'
+ fx_jump:'Jumps (skips ahead in cuts)',fxJ:'Jump',jumpAuto:'Automatic (covers the whole clip)',
+ tabClips:'Clips',tabSync:'Sync',tabGen:'General',cutsT:'Which clip plays on each hit',cueT:'Key moment',
+ clipSelHint:'Tap a clip in the list to name it and pick its speed. ✂ trims, ↑ ↓ reorders and ✕ drops it.',
+ clipName:'Clip name',clipNamePh:'E.g.: Explosion, Face, City',c_clipMode:'Clip speed',
+ mode_free:'Free',mode_bpm:'To BPM',mode_cue:'Key moment',
+ modeHint_free:'You pick the speed.',modeHint_bpm:'Each loop of the clip lasts exactly what you pick: a long clip speeds up, a short one slows down.',
+ modeHint_cue:'One part of the clip (the key moment) lands right on the hit; the rest plays normally.',
+ c_clipRate:'Speed',c_clipBeats:'Each loop lasts',clipBpmInfo:'The clip lasts {d} s → it plays at speed ×{r}',
+ c_clipCue:'Key moment in the clip (move it and watch the background)',
+ clipCueMulti:'The key moment lands right on the MIDI hit that brings this clip in.',clipCueOne:'In Sync → Key moment you pick which hit it lands on.',
+ c_clipPitch:'Plays when this note sounds',noNote:'None (takes turns)',
+ asgT:'One note per clip',asgHint:'Every time that note sounds, that clip plays. Clips without a note take turns on the other hits.',
+ pickHint:'For one specific hit: click its dot in the marker bar (under the timeline) and pick the clip.',
+ tlMenuT:'Hit at {t}: which clip?',tlAuto:'Automatic (order or note)',tlGo:'Go to this moment',clearOv:'Clear my per-hit choices ({n})',
+ c_magnet:'Magnet: snap to the nearest MIDI hit',hereHit:'Use the MIDI hit closest to the current position',
+ cueNeedOne:'This is for when you use a single clip. With several clips, each clip key moment lands on the hit that brings it in (you set the moment in the Clips tab).',
+ cueNeedMode:'First set your clip to "Key moment" mode in the Clips tab.',
+ needClips:'Add 2 or more clips in the Clips tab and here you choose when each one plays.'
 }};
 const LS='estela-midi-v1';
 let store={presets:{},colors:[]};
@@ -2504,6 +2578,7 @@ try{ const j=JSON.parse(localStorage.getItem(LS)||'null');
     if(j.presets&&typeof j.presets==='object') store.presets=j.presets;
     if(Array.isArray(j.colors)) store.colors=j.colors;
     if(j.v4&&(j.lang==='es'||j.lang==='en')) lang=j.lang;
+    if(['clips','sync','gen'].includes(j.tab)) store.tab=j.tab;
     if(j.S) for(const k in S) if(k!=='offset'&&k in j.S&&typeof j.S[k]===typeof S[k]) S[k]=j.S[k];
     if(!j.v2){ if(S.waveDir==='left') S.waveDir='sweep'; }
     if(!j.v3){ S.waveMs=55; }
@@ -2691,17 +2766,27 @@ function fmtT(v){ const n=v<0; v=Math.abs(v); const m=Math.floor(v/60), s=v-m*60
 function barBeatTime(bar,beat){ return S.gridStart+((bar-1)*S.bpb+(beat-1))*beatSec(); }
 function hitTarget(){ return S.hitMode==='time'?S.hitTime:barBeatTime(S.hitBar,S.hitBeat); }
 function syncPeriod(){ return S.syncRep>0?S.syncRep*S.bpb*beatSec():0; }
-function mediaDur(){ if(!media) return 0; const [a,b]=segOf(clips[active]); return Math.max(0.05,b-a); }
-function loopDur(){ return mediaDur()*(S.clipLoop==='pingpong'?2:1); }      // lo que dura una vuelta completa del clip
-function clipRate(){ const P=syncPeriod(), d=loopDur(); return S.syncOn&&clips.length<=1&&S.syncFit&&P>0&&d>0?d/P:S.mediaRate; }
+function cdur(c){ const [a,b]=segOf(c); return Math.max(0.05,b-a); }                 // lo que dura el tramo del clip
+function cloop(c){ return cdur(c)*(S.clipLoop==='pingpong'?2:1); }                   // lo que dura una vuelta completa
+function rateOf(c){ if(!c||!c.m) return 1; if(c.mode==='bpm') return clamp(cloop(c)/(Math.max(0.25,c.beats)*beatSec()),0.0625,16); return c.rate; }
+function mediaDur(){ if(!media) return 0; return cdur(clips[active]); }
+function loopDur(){ return mediaDur()*(S.clipLoop==='pingpong'?2:1); }
+function clipRate(){ return rateOf(clips[active]); }
+function oneCue(){ const c=clips[0]; return clips.length<=1&&!!c&&!!c.m&&c.mode==='cue'; }   // un solo clip en modo momento clave
 function baseClip(t){                // posición del clip (sin doblar) para el segundo t de la canción
-  const r=clipRate();
-  if(clips.length>1) return S.cutStart==='restart'?(t-switchAt(t))*r:(t-S.gridStart)*r;
-  if(!S.syncOn) return (t-S.gridStart)*r;
+  const c=clips[active], r=clipRate(); if(!c) return 0;
+  if(clips.length>1){ const sw=switchAt(t);
+    if(c.mode==='cue') return c.cue+(t-sw)*r;                       // el momento clave cae en el golpe que trae al clip
+    return S.cutStart==='restart'?(t-sw)*r:(t-S.gridStart)*r; }
+  if(c.mode!=='cue') return (t-S.gridStart)*r;
   let ph=t-hitTarget(); const P=syncPeriod();
-  if(P>0){ const lead=Math.min(S.cue/Math.max(r,1e-3),P); ph=((ph+lead)%P+P)%P-lead; }
-  return S.cue+r*ph;
+  if(P>0){ const lead=Math.min(c.cue/Math.max(r,1e-3),P); ph=((ph+lead)%P+P)%P-lead; }
+  return c.cue+r*ph;
 }
+// Golpes del MIDI para el imán (los de la pista y nota elegidas para los cambios, si hay)
+function magnetHits(){ const src=cutSource().notes.length?cutSource():{notes,tracks}, tr=S.cutSrc==='beats'?-1:S.cutTrack, pt=S.cutSrc==='beats'?-1:S.cutPitch;
+  return src.notes.filter(n=>(tr<0||n.tr===tr)&&(pt<0||n.p===pt)).map(n=>n.t); }
+function nearestHit(t,tol){ let best=t, bd=tol==null?Infinity:tol; for(const x of magnetHits()){ const d=Math.abs(x-t); if(d<bd){ bd=d; best=x; } } return best; }
 // Efectos de tiempo: durante su tramo cambian el clip y al terminar vuelve a la línea sincronizada
 const FX_TYPES=['stutter','back','jump','fast','reverse','freeze'];
 function fxAt(t){
@@ -2731,54 +2816,21 @@ function clipTimeAt(t){              // segundo del clip que corresponde al segu
   if(S.clipLoop==='pingpong'){ const L2=2*d, x=((c%L2)+L2)%L2; return x<d?x:L2-x; }
   return ((c%d)+d)%d;
 }
-let cuePrevUntil=0;
 function playRange(){ const d=totalDur(); if(!S.trimOn) return [0,d]; const a=clamp(S.trimA,0,Math.max(0,d-0.1)); return [a,clamp(S.trimB,a+0.1,d)]; }
-// Tap tempo
-let taps=[];
-function tapTempo(){
-  const t=performance.now()/1000; if(taps.length&&t-taps[taps.length-1]>2) taps=[]; taps.push(t); if(taps.length>9) taps.shift();
-  if(taps.length>=3){ const bpm=60/((taps[taps.length-1]-taps[0])/(taps.length-1)); S.bpm=Math.round(clamp(bpm,40,300)*10)/10; const el=$('c-bpm'); if(el) el.value=S.bpm; persist(); renderClipFit(); }
-}
 function nearestBarBeat(p){ const b=Math.max(0,Math.round((p-S.gridStart)/beatSec()*2)/2), bar=Math.floor(b/S.bpb)+1; return [bar,Math.min(4.5,b-(bar-1)*S.bpb+1)]; }
 function snapHere(){
   const p=getNow();
-  if(S.hitMode==='time') S.hitTime=+p.toFixed(2);
+  if(S.hitMode==='time') S.hitTime=+(S.magnet&&notes.length?nearestHit(p):p).toFixed(3);
   else [S.hitBar,S.hitBeat]=nearestBarBeat(p);
   persist(); buildAll();
-}
-// Largo recomendado del clip para que cada vuelta dure un número exacto de tiempos
-function clipSuggestions(){
-  const d=loopDur(); if(!d) return [];
-  const b=beatSec(), cur=d/S.mediaRate, nb=cur/b, out=new Map();
-  const add=beats=>{ if(beats<0.5) return; const T=beats*b, rate=d/T; if(rate<0.1||rate>4) return; out.set(beats,{beats,T,rate}); };
-  add(Math.max(1,Math.round(nb))); add(Math.max(1,Math.floor(nb))); add(Math.ceil(nb));
-  for(const bars of [0.5,1,2,4,8,16]) add(bars*S.bpb);
-  return [...out.values()].sort((x,y)=>Math.abs(Math.log(x.rate/S.mediaRate))-Math.abs(Math.log(y.rate/S.mediaRate))).slice(0,4);
 }
 function beatsLabel(n){ const bars=n/S.bpb;
   if(Number.isInteger(bars)) return bars+' '+L(bars===1?'bar1':'barN');
   if(Number.isInteger(n)) return n+' '+L(n===1?'beat1':'beatN');
   return n+' '+L('beatN'); }
-function renderClipFit(){
-  const host=$('clipFit'); if(!host) return; host.innerHTML='';
-  const d=loopDur(); if(!d||clips.length>1) return;
-  const b=beatSec(), cur=d/S.mediaRate, nb=cur/b, clean=Math.abs(nb-Math.round(nb))<0.02;
-  const p=document.createElement('p'); p.className='hint';
-  p.textContent=L('fitNow').replace('{d}',d.toFixed(2)).replace('{r}',S.mediaRate.toFixed(2)).replace('{c}',cur.toFixed(2)).replace('{n}',nb.toFixed(2))+' '+(clean?L('fitClean'):L('fitDirty'));
-  host.appendChild(p);
-  if(S.syncOn&&S.syncFit&&S.syncRep>0){ const q=document.createElement('p'); q.className='hint'; q.textContent=L('fitAuto'); host.appendChild(q); return; }
-  for(const s of clipSuggestions()){
-    const bt=document.createElement('button'); bt.type='button'; bt.className='mini';
-    bt.textContent=L('fitBtn').replace('{t}',s.T.toFixed(2)).replace('{n}',beatsLabel(s.beats)).replace('{r}',s.rate.toFixed(2));
-    if(Math.abs(s.rate-S.mediaRate)<0.0005) bt.classList.add('on');
-    bt.onclick=()=>{ S.mediaRate=Math.round(s.rate*10000)/10000; persist(); buildAll(); };
-    host.appendChild(bt);
-  }
-}
 // Lista de efectos de tiempo del clip
 function renderClipFx(){
   const host=$('clipFx'); if(!host) return; host.innerHTML='';
-  const h=document.createElement('p'); h.className='sub'; h.textContent=L('fxT'); host.appendChild(h);
   if(!media||media.kind==='image'){ const p=document.createElement('p'); p.className='hint'; p.textContent=L('fxNoMedia'); host.appendChild(p); return; }
   const opt=(vals,lab,cur)=>vals.map(v=>'<option value="'+v+'"'+(String(v)===String(cur)?' selected':'')+'>'+lab(v)+'</option>').join('');
   S.clipFx.forEach((f,i)=>{
@@ -2825,8 +2877,7 @@ let syncTxt='', durTxt='';
 function refreshInfo(){
   const el=$('syncInfo');
   if(el){ let t=L('beatLen')+' '+beatSec().toFixed(3)+' s · '+L('barLen')+' '+(beatSec()*S.bpb).toFixed(3)+' s';
-    if(media&&S.syncOn&&clips.length<=1){ t=L('syncInfo')+' '+fmtT(hitTarget())+' · '+t; if(S.syncFit&&S.syncRep>0) t+=' · '+L('speedX')+' ×'+clipRate().toFixed(2); }
-    else if(!media) t+=' · '+L('noMedia');
+    if(oneCue()) t=L('syncInfo')+' '+fmtT(hitTarget())+' · '+t;
     if(t!==syncTxt){ syncTxt=t; el.textContent=t; } }
   const di=$('durInfo');
   if(di){ const [a,b]=playRange(); const t=L('durInfo')+' '+fmtT(b-a)+(S.trimOn?' ('+fmtT(a)+' → '+fmtT(b)+')':''); if(t!==durTxt){ durTxt=t; di.textContent=t; } }
@@ -3346,8 +3397,12 @@ function energy(){ const src=(S.src==='midi'&&!notes.length)?'audio':S.src; retu
 const BANDS={bass:[40,250,1],mid:[300,2500,1.5],high:[5000,14000,2.2],full:[40,14000,1.25]};
 function liveBand(){ const R=BANDS[S.reactBand]||BANDS.bass, hz=ac.sampleRate/analyser.fftSize, a=Math.max(1,Math.round(R[0]/hz)), z=Math.max(a+1,Math.round(R[1]/hz));
   let s=0; for(let i=a;i<z&&i<fbuf.length;i++) s+=fbuf[i]; return Math.pow(Math.min(1,s/(z-a)/255*R[2]),2)*1.3; }
-let last=performance.now(), seeking=false;
+let last=performance.now(), seeking=false, lastInput=0;
+for(const ev of ['pointerdown','input','change','keydown','wheel','dragover']) addEventListener(ev,()=>{ lastInput=performance.now(); },{capture:true,passive:true});
+addEventListener('pointermove',e=>{ if(e.buttons) lastInput=performance.now(); },{capture:true,passive:true});
 function frame(ts){
+  // En pausa y sin tocar nada, dibuja ~10 veces por segundo en vez de 60: la PC descansa
+  if(!playing&&!rec&&!exporting&&ts-lastInput>1500&&!segPreviewOn()&&ts-last<95){ requestAnimationFrame(frame); return; }
   const dt=Math.min(0.1,(ts-last)/1000); last=ts;
   if(exporting){ $('seek').value=pos; requestAnimationFrame(frame); return; }
   let now=getNow();
@@ -3359,7 +3414,7 @@ function frame(ts){
   if(analyser&&playing){ analyser.getByteFrequencyData(fbuf); audE=Math.max(audE*Math.exp(-dt*6),liveBand()); }
   else audE*=Math.exp(-dt*6);
   const e=energy(); curE=e; frameNo++;
-  if(playing||!reduceMotion) bgTime+=dt*S.speed*(1+e*1.5);
+  if(playing) bgTime+=dt*S.speed*(1+e*1.5);       // en pausa todo queda quieto
   ensureCues(); activate(segPreviewOn()?clips.indexOf(segPrev.clip):clipIndexAt(now)); liveMedia(dt,now); metroTick(now); refreshInfo(); drawTimeline(now); if(S.wave) ensureWave();
   drawBg(e); drawVis(now,dt); drawNotes(now,dt); if(rec) recFrame(now);
   if(!seeking) $('seek').value=now;
@@ -3387,37 +3442,34 @@ const MOTIONS=[6,0,3,4,7];
 const isM=(...m)=>()=>m.includes(S.bgMode);
 const kal=t=>()=>S.bgMode===3&&(!t||t.includes(S.kalType));
 const hasClip=()=>!!media;
-const synced=()=>!!media&&S.syncOn&&clips.length<=1;
+const synced=oneCue;
+const magnetOn=()=>S.magnet&&notes.length>0;
 const blobOn=()=>S.blobs;
 const CTL={
   'ctl-files':[
-    {k:'offset',min:-3,max:3,step:0.01,unit:'s',on:updateDur},
-    {k:'vol',min:0,max:1,step:0.01,on:()=>{ if(master) master.gain.value=S.vol; }},
+    {k:'vol',min:0,max:0.91,step:0.007,unit:'vol',on:()=>{ if(master) master.gain.value=S.vol; }},
     {k:'loop',check:true},
     {k:'aspect',opts:['16:9','9:16','1:1','4:5','1.91:1','libre'],on:resize}],
   'ctl-rec':[
+    {k:'recQ',num:true,opts:[720,1080,1440]},{k:'recFps',num:true,opts:[30,60]},
     {k:'durMode',opts:['audio','longest'],on:updateDur},
     {k:'trimOn',check:true,on:()=>buildAll()},
     {k:'trimA',min:0,max:()=>Math.max(0.1,totalDur()),step:0.1,unit:'t',when:()=>S.trimOn,btn:['here',()=>{ S.trimA=+getNow().toFixed(2); }]},
-    {k:'trimB',min:0,max:()=>Math.max(0.1,totalDur()),step:0.1,unit:'t',when:()=>S.trimOn,btn:['here',()=>{ S.trimB=+getNow().toFixed(2); }]},
-    {k:'recQ',num:true,opts:[720,1080,1440]},{k:'recFps',num:true,opts:[30,60]}],
+    {k:'trimB',min:0,max:()=>Math.max(0.1,totalDur()),step:0.1,unit:'t',when:()=>S.trimOn,btn:['here',()=>{ S.trimB=+getNow().toFixed(2); }]}],
   'ctl-sync':[
-    {k:'bpm',number:true,min:40,max:300,step:0.01,on:()=>renderClipFit(),btn:['tap',tapTempo,true]},
-    {k:'bpb',num:true,opts:[3,4],on:()=>renderClipFit()},
+    {k:'bpm',number:true,min:40,max:300,step:0.01,on:()=>renderClips()},
+    {k:'bpb',num:true,opts:[3,4],on:()=>renderClips()},
     {k:'gridStart',min:-2,max:8,step:0.01,unit:'s',btn:['here',()=>{ S.gridStart=+getNow().toFixed(2); }]},
     {k:'metro',check:true}],
   'ctl-clip':[
-    {k:'clipLoop',opts:['loop','pingpong'],when:hasClip,on:()=>renderClipFit()},
-    {k:'mediaRate',min:0.1,max:4,step:0.01,unit:'x',when:hasClip,on:()=>renderClipFit()}],
+    {k:'clipLoop',opts:['loop','pingpong'],when:()=>clips.some(c=>c.m),on:()=>renderClips()}],
   'ctl-sync2':[
-    {k:'syncOn',check:true,on:()=>buildAll(),when:()=>hasClip()&&clips.length<=1},
-    {k:'cue',min:0,max:()=>Math.max(0.01,mediaDur()),step:0.01,unit:'s',when:synced,on:()=>{ cuePrevUntil=performance.now()+1500; }},
     {k:'hitMode',opts:['beat','time'],on:()=>buildAll(),when:synced},
     {k:'hitBar',number:true,min:1,max:999,step:1,when:()=>synced()&&S.hitMode==='beat',btn:['hereBeat',snapHere,true]},
     {k:'hitBeat',num:true,opts:[1,1.5,2,2.5,3,3.5,4,4.5],when:()=>synced()&&S.hitMode==='beat'},
-    {k:'hitTime',min:0,max:()=>Math.max(0.1,totalDur()),step:0.01,unit:'t',when:()=>synced()&&S.hitMode==='time',btn:['here',snapHere,true]},
-    {k:'syncRep',num:true,opts:[0,0.5,1,2,4,8],on:()=>buildAll(),when:synced},
-    {k:'syncFit',check:true,on:()=>renderClipFit(),when:()=>synced()&&S.syncRep>0}],
+    {k:'hitTime',min:0,max:()=>Math.max(0.1,totalDur()),step:0.001,unit:'t',when:()=>synced()&&S.hitMode==='time',snap:v=>magnetOn()?nearestHit(v,0.35):v,btn:[()=>magnetOn()?'hereHit':'here',snapHere,true]},
+    {k:'magnet',check:true,when:()=>synced()&&S.hitMode==='time'&&notes.length>0},
+    {k:'syncRep',num:true,opts:[0,0.5,1,2,4,8],on:()=>buildAll(),when:synced}],
   'ctl-wave1':[{k:'wave',check:true,on:()=>ensureWave()}],
   'ctl-wave':[
     {k:'waveMode',opts:VMODES,on:()=>buildAll()},
@@ -3527,16 +3579,16 @@ function build(host,list){
     } else { row.className='row';
       row.innerHTML='<label for="'+id+'">'+label+'</label><output for="'+id+'"></output><input type="range" id="'+id+'" min="'+c.min+'" max="'+(typeof c.max==='function'?c.max():c.max)+'" step="'+c.step+'">';
       const el=row.querySelector('input'), out=row.querySelector('output'); el.value=S[c.k];
-      const show=()=>{ const v=+el.value; out.textContent=c.unit==='s'?v.toFixed(c.step<0.1?2:1)+' s':c.unit==='ms'?Math.round(v)+' ms':c.unit==='px'?v.toFixed(1)+' px':c.unit==='n'?String(Math.round(v)):c.unit==='t'?fmtT(v):c.unit==='x'?'×'+v.toFixed(2):c.unit==='deg'?Math.round(v)+'°':c.unit==='db'?(v>0?'+':'')+Math.round(v)+' dB':Math.round(v*100)+'%'; };
-      show(); el.oninput=()=>{ S[c.k]=+el.value; show(); c.on&&c.on(); persist(); };
+      const show=()=>{ const v=+el.value; out.textContent=c.unit==='s'?v.toFixed(c.step<0.1?2:1)+' s':c.unit==='ms'?Math.round(v)+' ms':c.unit==='px'?v.toFixed(1)+' px':c.unit==='n'?String(Math.round(v)):c.unit==='t'?fmtT(v):c.unit==='x'?'×'+v.toFixed(2):c.unit==='deg'?Math.round(v)+'°':c.unit==='db'?(v>0?'+':'')+Math.round(v)+' dB':c.unit==='vol'?Math.round(v/0.7*100)+'%':Math.round(v*100)+'%'; };
+      show(); el.oninput=()=>{ if(c.snap){ const v2=c.snap(+el.value); if(v2!==+el.value) el.value=v2; } S[c.k]=+el.value; show(); c.on&&c.on(); persist(); };
     }
-    if(c.btn){ const b=document.createElement('button'); b.type='button'; b.className='mini'; b.textContent=L(c.btn[0]);
+    if(c.btn){ const b=document.createElement('button'); b.type='button'; b.className='mini'; b.textContent=L(typeof c.btn[0]==='function'?c.btn[0]():c.btn[0]);
       b.onclick=()=>{ c.btn[1](); if(!c.btn[2]){ persist(); buildAll(); } };
       if(!row.className) row.className='row'; row.appendChild(b); }
     host.appendChild(row);
   }
 }
-function buildAll(){ for(const id in CTL){ const host=$(id); if(!host) continue; host.innerHTML=''; build(host,CTL[id]); } renderPaint(); renderClipFit(); renderClipFx(); renderClips(); }
+function buildAll(){ for(const id in CTL){ const host=$(id); if(!host) continue; host.innerHTML=''; build(host,CTL[id]); } renderPaint(); renderClipFx(); renderClips(); }
 function renderTracks(){
   const host=$('tracks'); host.innerHTML='<div class="trhead"><span></span><span>'+L('thTrack')+'</span><span>'+L('thSee')+'</span><span>'+L('thReact')+'</span></div>';
   if(!tracks.length){ host.innerHTML='<p class="hint">'+L('noTracks')+'</p>'; return; }
@@ -4041,7 +4093,10 @@ let media=null, gifT=0, mediaTok=0;            // media: el clip activo si es vi
 let clips=[], active=-1, clipId=0;
 const scratch=document.createElement('canvas'), scx=scratch.getContext('2d');
 const CLIP_COLORS=['#c7a6ff','#ff8fb8','#6ee7ff','#ffd36e','#8dffb0','#ff9d6e','#9db4ff','#f6a6ff','#e8e3f2','#ffb3a6','#a6ffe0','#d1ff8f'];
-function newClip(kind,name,m){ if(m) m.refs=(m.refs||0)+1; return {id:++clipId,kind,name,base:null,seg:null,m:m||null,tex:prog?makeTex():null,aspect:1.6,demo:false}; }
+function newClip(kind,name,m){ if(m) m.refs=(m.refs||0)+1; const id=++clipId;
+  return {id,kind,name,base:null,seg:null,m:m||null,tex:prog?makeTex():null,aspect:1.6,demo:false,
+    color:CLIP_COLORS[(id-1)%CLIP_COLORS.length],label:'',mode:'free',rate:1,beats:4,cue:0,pitch:-1}; }
+function clipName(c){ return c.label||(c.demo?L('demoImg'):c.name); }
 function uploadTo(item,src,w,h){
   if(!item||!w||!h) return;
   item.aspect=w/h; if(clips[active]===item) imgAspect=item.aspect;
@@ -4119,7 +4174,7 @@ function loadVideo(file,mode){
     const m={kind:'video',el,url,fresh:true,alive:true};
     const item=newClip('video',file.name+' · '+fmt(el.duration||0),m); item.base=file.name;
     watchFrames(m); el.addEventListener('seeked',()=>{ if(m.alive) m.fresh=true; });
-    el.playbackRate=clamp(S.mediaRate,0.0625,16);
+    el.playbackRate=1;
     uploadTo(item,el,el.videoWidth,el.videoHeight);
     addClip(item,mode);
   };
@@ -4158,7 +4213,7 @@ let segPrev=null, segEd=null, detecting=false;
 function segPreviewOn(){ return segPrev&&performance.now()<segPrev.until&&clips.includes(segPrev.clip); }
 function previewSeg(c,t){ segPrev={clip:c,time:t,until:performance.now()+2500}; }
 function refreshClips(){ cueKey=''; ensureCues(); active=-1; activate(clipIndexAt(getNow()),true); imgName=clips[0].demo?'':clips[0].name; refreshNames(); buildAll(); }
-function segClip(src,a,b){ const it=newClip(src.kind,(src.base||src.name)+' · '+fmtT(a)+' – '+fmtT(b),src.m); it.base=src.base||src.name; it.seg=[a,b]; it.aspect=src.aspect; return it; }
+function segClip(src,a,b){ const it=newClip(src.kind,(src.base||src.name)+' · '+fmtT(a)+' – '+fmtT(b),src.m); it.base=src.base||src.name; it.seg=[a,b]; it.aspect=src.aspect; it.mode=src.mode; it.rate=src.rate; it.beats=src.beats; return it; }
 function openSeg(c){ const [a,b]=segOf(c); segEd={id:c.id,a,b,pos:a,found:null,sens:0.5,msg:''}; previewSeg(c,a); renderClips(); }
 // Huella pequeña de un cuadro para comparar
 const fpCv=document.createElement('canvas'); fpCv.width=48; fpCv.height=27; const fpCx=fpCv.getContext('2d',{willReadFrequently:true});
@@ -4239,37 +4294,49 @@ function renderSegEditor(host,c){
 }
 function gifIndex(t){ const m=media; t=t%m.total; let lo=0,hi=m.count-1; while(lo<hi){ const k=(lo+hi)>>1; if(m.ends[k]>t) hi=k; else lo=k+1; } return lo; }
 
-/* --- Cortes: cuándo cambia de clip (desde el MIDI o cada N tiempos) --- */
-let cueTimes=[], cueKey='', orderCache=[0], cutNotes=[], cutTracks=[], cutName='', cutVer=0;
+/* --- Cortes: cuándo cambia de clip (desde el MIDI o cada N tiempos), con nota por clip y elección por golpe --- */
+let cueTimes=[], cueList=[], segIdx=[0], cueKey='', cutNotes=[], cutTracks=[], cutName='', cutVer=0, assignVer=0;
+const cueOv=new Map();               // golpe (ms sin desplazar) -> id del clip elegido a mano
 function cutSource(){ return S.cutSrc==='cutmidi'?{notes:cutNotes,tracks:cutTracks}:{notes,tracks}; }
-function cuesKey(){ return [clips.length,S.cutSrc,S.cutTrack,S.cutPitch,S.cutEvery,S.cutBeats,S.cutOrder,S.cutShift,S.bpm,S.gridStart,S.bpb,songVer,cutVer,totalDur().toFixed(1)].join('|'); }
+function cuesKey(){ return [clips.map(c=>c.id+':'+c.pitch).join(','),assignVer,S.cutSrc,S.cutTrack,S.cutPitch,S.cutEvery,S.cutBeats,S.cutOrder,S.cutShift,S.bpm,S.gridStart,S.bpb,songVer,cutVer,totalDur().toFixed(1)].join('|'); }
 function buildCues(){
   const out=[];
   if(clips.length<2) return out;
   if(S.cutSrc==='beats'){
     const step=Math.max(0.05,S.cutBeats*beatSec()), end=totalDur();
-    for(let x=S.gridStart+step,n=0;x<end&&n<20000;x+=step,n++) if(x>0.001) out.push(x);
+    for(let x=S.gridStart+step,n=0;x<end&&n<20000;x+=step,n++) if(x>0.001) out.push({t:x,k:Math.round(x*1000),p:-1});
     return out;
   }
-  const src=cutSource(), tr=S.cutTrack, pt=S.cutPitch;
-  const ts=src.notes.filter(n=>(tr<0||n.tr===tr)&&(pt<0||n.p===pt)).map(n=>n.t).sort((a,b)=>a-b);
-  const hits=[]; for(const t of ts){ if(!hits.length||t-hits[hits.length-1]>0.04) hits.push(t); }
-  const k=Math.max(1,S.cutEvery);
-  hits.forEach((t,i)=>{ if(i%k===0){ const x=t+S.cutShift/1000; if(x>0.001) out.push(x); } });
+  const src=cutSource(), tr=S.cutTrack, pt=S.cutPitch, asg=new Set(clips.filter(c=>c.pitch>=0).map(c=>c.pitch));
+  const gen=[], all=[];
+  for(const n of src.notes){ if(tr>=0&&n.tr!==tr) continue; if(asg.has(n.p)) all.push({t:n.t,p:n.p}); else if(pt<0||n.p===pt) gen.push(n.t); }
+  gen.sort((a,b)=>a-b); const g2=[]; for(const t of gen) if(!g2.length||t-g2[g2.length-1]>0.04) g2.push(t);
+  const k=Math.max(1,S.cutEvery); g2.forEach((t,i)=>{ if(i%k===0) all.push({t,p:-1}); });
+  all.sort((a,b)=>a.t-b.t);
+  for(const c of all){ const l=out[out.length-1];
+    if(l&&c.t-l.raw<=0.04){ if(l.p<0&&c.p>=0) l.p=c.p; continue; }
+    const x=c.t+S.cutShift/1000; if(x>0.001) out.push({t:x,k:Math.round(c.t*1000),p:c.p,raw:c.t}); }
   return out;
 }
-function ensureCues(){ const k=cuesKey(); if(k===cueKey) return; cueKey=k; cueTimes=buildCues(); orderCache=[0]; }
-function cuesUpTo(t){ let lo=0,hi=cueTimes.length; while(lo<hi){ const m=(lo+hi)>>1; if(cueTimes[m]<=t) lo=m+1; else hi=m; } return lo; }
-function orderAt(n){
-  const N=clips.length; if(N<2) return 0;
-  if(S.cutOrder==='pingpong'){ if(N===2) return n%2; const P=2*N-2, k=n%P; return k<N?k:P-k; }
-  if(S.cutOrder==='random'){
-    while(orderCache.length<=n){ const i=orderCache.length, h=Math.abs(Math.sin(i*12.9898+78.233)*43758.5453)%1; orderCache.push((orderCache[i-1]+1+Math.floor(h*(N-1)))%N); }
-    return orderCache[n];
+function buildOrder(){               // qué clip se ve en cada tramo (0 = antes del primer cambio)
+  const N=clips.length, pool=clips.map((c,i)=>i).filter(i=>clips[i].pitch<0), P=pool.length?pool:clips.map((c,i)=>i), M=P.length;
+  const ord=n=>{ if(M<2) return 0;
+    if(S.cutOrder==='pingpong'){ if(M===2) return n%2; const Q=2*M-2, k=n%Q; return k<M?k:Q-k; }
+    return n%M; };
+  const out=[P[0]]; let n=0, prevR=0;
+  for(const c of cueList){
+    n++; let r;
+    if(S.cutOrder==='random'&&M>1){ const h=Math.abs(Math.sin(n*12.9898+78.233)*43758.5453)%1; r=(prevR+1+Math.floor(h*(M-1)))%M; prevR=r; } else r=ord(n);
+    let idx=P[r];
+    if(c.p>=0){ const j=clips.findIndex(x=>x.pitch===c.p); if(j>=0) idx=j; }
+    const ov=cueOv.get(c.k); if(ov!=null){ const j=clips.findIndex(x=>x.id===ov); if(j>=0) idx=j; }
+    out.push(clamp(idx,0,N-1));
   }
-  return n%N;
+  return out;
 }
-function clipIndexAt(t){ if(clips.length<2) return 0; ensureCues(); return orderAt(cuesUpTo(t)); }
+function ensureCues(){ const k=cuesKey(); if(k===cueKey) return; cueKey=k; cueList=buildCues(); cueTimes=cueList.map(c=>c.t); segIdx=buildOrder(); }
+function cuesUpTo(t){ let lo=0,hi=cueTimes.length; while(lo<hi){ const m=(lo+hi)>>1; if(cueTimes[m]<=t) lo=m+1; else hi=m; } return lo; }
+function clipIndexAt(t){ if(clips.length<2) return 0; ensureCues(); return segIdx[cuesUpTo(t)]||0; }
 function switchAt(t){ const n=cuesUpTo(t); return n>0?cueTimes[n-1]:0; }
 function noteLabel(p,drum){
   const GM=lang==='es'?{35:'Bombo',36:'Bombo',37:'Rim',38:'Snare',39:'Clap',40:'Snare',42:'Hi-hat',44:'Hi-hat',46:'Hi-hat abierto',49:'Crash',51:'Ride'}
@@ -4281,25 +4348,72 @@ function loadCutMidi(file){
   file.arrayBuffer().then(buf=>{ const s=parseMidi(buf); cutNotes=s.notes.sort((a,b)=>a.t-b.t); cutTracks=s.tracks; cutName=file.name; cutVer++; S.cutTrack=-1; S.cutPitch=-1; persist(); renderClips(); })
     .catch(e=>say(e&&e.user?e.message:L('eMidi')));
 }
-function renderClips(){
+let selClip=0;                       // id del clip abierto en el editor
+function mkBtn(t,fn,cls){ const b=document.createElement('button'); b.type='button'; b.className=cls==null?'mini':cls; b.textContent=t; b.onclick=fn; return b; }
+function hintP(host,t,cls){ const p=document.createElement('p'); p.className=cls||'hint'; p.textContent=t; host.appendChild(p); return p; }
+function renderClips(){ renderClipList(); renderCuts(); renderCueBox(); }
+function renderClipList(){
   const host=$('clipsBox'); if(!host) return; host.innerHTML='';
+  hintP(host,L('clipSelHint'));
+  if(!clips.some(c=>c.id===selClip)) selClip=0;
   clips.forEach((c,i)=>{
-    const row=document.createElement('div'); row.className='clipRow';
-    const kind=L('kind_'+c.kind);
-    row.innerHTML='<span class="sw" style="background:'+CLIP_COLORS[i%CLIP_COLORS.length]+'"></span><span class="nm"></span><span class="cb"></span>';
-    row.querySelector('.nm').textContent=(i+1)+'. '+(c.demo?L('demoImg'):c.name)+' · '+kind;
+    const row=document.createElement('div'); row.className='clipRow'+(c.id===selClip?' sel':'');
+    row.innerHTML='<span class="sw" style="background:'+c.color+'"></span><span class="nm"></span><span class="cb"></span>';
+    const nm=row.querySelector('.nm'); nm.textContent=(i+1)+'. '+clipName(c)+' '; const k=document.createElement('small'); k.textContent='· '+L('kind_'+c.kind)+(c.m?' · '+L('mode_'+c.mode):''); nm.appendChild(k);
+    row.onclick=e=>{ if(e.target.closest('button')) return; selClip=selClip===c.id?0:c.id; if(selClip) previewSeg(c,segOf(c)[0]+(c.mode==='cue'?c.cue:0)); renderClipList(); };
     const cb=row.querySelector('.cb');
-    const mk=(t,lab,fn,dis)=>{ const b=document.createElement('button'); b.type='button'; b.className='mini'; b.textContent=t; b.setAttribute('aria-label',lab); b.title=lab; b.disabled=!!dis; b.onclick=fn; cb.appendChild(b); };
+    const mk=(t,lab,fn,dis)=>{ const b=mkBtn(t,fn); b.setAttribute('aria-label',lab); b.title=lab; b.disabled=!!dis; cb.appendChild(b); };
     if(c.m) mk('✂',L('segBtn'),()=>{ if(segEd&&segEd.id===c.id){ segEd=null; segPrev=null; renderClips(); } else openSeg(c); });
     mk('↑',L('clipUp'),()=>moveClip(i,-1),i===0); mk('↓',L('clipDown'),()=>moveClip(i,1),i===clips.length-1); mk('✕',L('clipDel'),()=>removeClip(i),clips.length<2);
     host.appendChild(row);
+    if(c.id===selClip) renderClipEd(host,c,nm,k);
     if(segEd&&segEd.id===c.id) renderSegEditor(host,c);
   });
   const add=document.createElement('label'); add.className='filebtn'; add.innerHTML='<span>'+L('clipAdd')+'</span><input type="file" multiple accept="image/*,video/mp4,video/webm,video/quicktime,.mp4,.webm,.mov,.gif">';
   add.querySelector('input').onchange=e=>{ for(const f of e.target.files) route(f,'append'); e.target.value=''; };
   host.appendChild(add);
   if(segEd&&!clips.some(c=>c.id===segEd.id)) segEd=null;
-  if(clips.length<2){ const p=document.createElement('p'); p.className='hint'; p.textContent=L('clipOne'); host.appendChild(p); return; }
+}
+function rangeRow(host,label,min,max,step,val,fmtv,oninput){
+  const r=document.createElement('div'); r.className='row';
+  r.innerHTML='<label></label><output></output><input type="range" min="'+min+'" max="'+max+'" step="'+step+'">';
+  r.querySelector('label').textContent=label; const el=r.querySelector('input'), out=r.querySelector('output'); el.value=val; out.textContent=fmtv(+el.value);
+  el.oninput=()=>{ out.textContent=fmtv(+el.value); oninput(+el.value); }; host.appendChild(r); return el;
+}
+function renderClipEd(host,c,nm,kindEl){
+  const ed=document.createElement('div'); ed.className='clipEd';
+  const nr=document.createElement('div'); nr.className='row';
+  nr.innerHTML='<label for="clipNm">'+L('clipName')+'</label><input type="text" id="clipNm" maxlength="40">';
+  const ni=nr.querySelector('input'); ni.value=c.label; ni.placeholder=clipName(Object.assign({},c,{label:''}));
+  ni.oninput=()=>{ c.label=ni.value.trim(); nm.firstChild.textContent=(clips.indexOf(c)+1)+'. '+clipName(c)+' '; tlKey=''; };
+  ed.appendChild(nr);
+  if(c.m){
+    const lab=document.createElement('p'); lab.className='sub'; lab.textContent=L('c_clipMode'); ed.appendChild(lab);
+    const seg=document.createElement('div'); seg.className='seg3';
+    for(const m of ['free','bpm','cue']){ const b=mkBtn(L('mode_'+m),()=>{ if(c.mode===m) return;
+        if(m==='bpm'){ let best=4,bd=Infinity; for(const n of [1,2,4,8,16,32,64]){ const d=Math.abs(Math.log(cloop(c)/(n*beatSec()))); if(d<bd){ bd=d; best=n; } } c.beats=best; }
+        c.mode=m; tlKey=''; buildAll(); },'');
+      if(c.mode===m) b.classList.add('on'); seg.appendChild(b); }
+    ed.appendChild(seg);
+    hintP(ed,L('modeHint_'+c.mode));
+    const rateFmt=v=>'×'+v.toFixed(2);
+    if(c.mode==='bpm'){
+      const r=document.createElement('div'); r.className='row';
+      r.innerHTML='<label for="clipBeats">'+L('c_clipBeats')+'</label><select id="clipBeats">'+[0.5,1,2,4,8,16,32,64].map(n=>'<option value="'+n+'">'+beatsLabel(n)+'</option>').join('')+'</select>';
+      const el=r.querySelector('select'); el.value=String(c.beats); ed.appendChild(r);
+      const info=hintP(ed,''); const upd=()=>{ info.textContent=L('clipBpmInfo').replace('{d}',cloop(c).toFixed(2)).replace('{r}',rateOf(c).toFixed(2)); }; upd();
+      el.onchange=()=>{ c.beats=+el.value; upd(); };
+    } else {
+      if(c.mode==='cue') rangeRow(ed,L('c_clipCue'),0,cdur(c).toFixed(3),0.01,c.cue,v=>v.toFixed(2)+' s',v=>{ c.cue=v; previewSeg(c,segOf(c)[0]+v); });
+      rangeRow(ed,L('c_clipRate'),0.1,4,0.01,c.rate,rateFmt,v=>{ c.rate=v; });
+      if(c.mode==='cue') hintP(ed,L(clips.length>1?'clipCueMulti':'clipCueOne'));
+    }
+  }
+  host.appendChild(ed);
+}
+function renderCuts(){
+  const host=$('cutsBox'); if(!host) return; host.innerHTML='';
+  if(clips.length<2){ hintP(host,L('needClips')); return; }
   const sel=(key,opts,lab,onch)=>{ const row=document.createElement('div'); row.className='row';
     row.innerHTML='<label for="cl-'+key+'">'+L('c_'+key)+'</label><select id="cl-'+key+'">'+opts.map(o=>'<option value="'+o+'">'+lab(o)+'</option>').join('')+'</select>';
     const el=row.querySelector('select'); el.value=String(S[key]);
@@ -4321,11 +4435,23 @@ function renderClips(){
     const pitches=new Map(); let drum=false;
     for(const n of src.notes) if(S.cutTrack<0||n.tr===S.cutTrack){ pitches.set(n.p,(pitches.get(n.p)||0)+1); if(n.ch===9) drum=true; }
     if(S.cutPitch>=0&&!pitches.has(S.cutPitch)) S.cutPitch=-1;
-    sel('cutPitch',[-1,...[...pitches.keys()].sort((a,b)=>a-b)],o=>+o<0?L('anyNote'):noteLabel(+o,drum)+' ('+pitches.get(+o)+')');
+    const plist=[...pitches.keys()].sort((a,b)=>a-b);
+    sel('cutPitch',[-1,...plist],o=>+o<0?L('anyNote'):noteLabel(+o,drum)+' ('+pitches.get(+o)+')');
     if(S.cutSrc==='midi'&&S.cutTrack>=0&&tracks[S.cutTrack]){
-      const t=tracks[S.cutTrack], b=document.createElement('button'); b.type='button'; b.className='mini';
-      b.textContent=L(t.visible?'cutHide':'cutShow'); b.onclick=()=>{ t.visible=!t.visible; renderTracks(); renderClips(); }; host.appendChild(b); }
+      const t=tracks[S.cutTrack]; host.appendChild(mkBtn(L(t.visible?'cutHide':'cutShow'),()=>{ t.visible=!t.visible; renderTracks(); renderClips(); })); }
     sel('cutEvery',[1,2,3,4,8],o=>+o===1?L('everyHit'):L('everyN').replace('{n}',o));
+    // una nota para cada clip
+    hintP(host,L('asgT'),'sub');
+    clips.forEach(c=>{ if(c.pitch>=0&&!pitches.has(c.pitch)) c.pitch=-1;
+      const row=document.createElement('div'); row.className='row';
+      row.innerHTML='<label><span class="sw" style="display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:6px;background:'+c.color+'"></span></label><select></select>';
+      row.querySelector('label').append(clipName(c));
+      const el=row.querySelector('select'); el.setAttribute('aria-label',L('c_clipPitch')+': '+clipName(c));
+      el.innerHTML='<option value="-1">'+L('noNote')+'</option>'+plist.map(p=>'<option value="'+p+'">'+noteLabel(p,drum)+' ('+pitches.get(p)+')</option>').join('');
+      el.value=String(c.pitch);
+      el.onchange=()=>{ const v=+el.value; if(v>=0) clips.forEach(o=>{ if(o!==c&&o.pitch===v) o.pitch=-1; }); c.pitch=v; assignVer++; renderClips(); };
+      host.appendChild(row); });
+    hintP(host,L('asgHint'));
   }
   sel('cutOrder',['seq','random','pingpong'],o=>L('o_cutOrder_'+o));
   sel('cutStart',['restart','continue'],o=>L('o_cutStart_'+o));
@@ -4334,35 +4460,34 @@ function renderClips(){
   const si=sh.querySelector('input'), so=sh.querySelector('output'); si.value=S.cutShift; so.textContent=S.cutShift+' ms';
   si.oninput=()=>{ S.cutShift=+si.value; so.textContent=S.cutShift+' ms'; persist(); }; si.onchange=()=>renderClips(); host.appendChild(sh);
   ensureCues();
-  const info=document.createElement('p'); info.className='hint';
-  info.textContent=cueTimes.length?L('cutInfo').replace('{n}',cueTimes.length).replace('{t}',fmtT(cueTimes[0])):L('cutNoHits');
-  host.appendChild(info);
-  const hint=document.createElement('p'); hint.className='hint'; hint.textContent=L('clipHint'); host.appendChild(hint);
+  hintP(host,cueTimes.length?L('cutInfo').replace('{n}',cueTimes.length).replace('{t}',fmtT(cueTimes[0])):L('cutNoHits'));
+  hintP(host,L('pickHint'));
+  if(cueOv.size) host.appendChild(mkBtn(L('clearOv').replace('{n}',cueOv.size),()=>{ cueOv.clear(); assignVer++; renderClips(); }));
+  hintP(host,L('clipHint'));
 }
-let gifFree=0;
-function liveMedia(dt,now){        // durante la vista normal
+function renderCueBox(){
+  const host=$('cueBox'); if(!host) return; host.innerHTML='';
+  if(!clips.some(c=>c.m)){ const t=L('noMedia'); hintP(host,t.charAt(0).toUpperCase()+t.slice(1)+'.'); }
+  else if(clips.length>1) hintP(host,L('cueNeedOne'));
+  else if(clips[0].mode!=='cue') hintP(host,L('cueNeedMode'));
+}
+function liveMedia(dt,now){        // durante la vista normal: en pausa el clip se queda quieto en su cuadro
   if(!media||detecting) return;
   const c=clips[active], [sa,sb]=segOf(c), sd=Math.max(0.05,sb-sa), segP=segPreviewOn()&&segPrev.clip===c;
-  const prev=performance.now()<cuePrevUntil, follow=playing||S.syncOn||prev||segP;
+  const want=segP?segPrev.time:sa+clipTimeAt(now);
   if(media.kind==='video'){
-    const el=media.el, d=el.duration||0;
-    if(!follow||!d){
-      if(el.playbackRate!==S.mediaRate) el.playbackRate=clamp(S.mediaRate,0.0625,16);
+    const el=media.el, d=el.duration||0; if(!d) return;
+    const w=Math.min(want,d-0.001);
+    const seekMode=segP||!playing||S.clipLoop==='pingpong'||!!fxAt(now);
+    if(seekMode){ if(!el.paused) el.pause(); if(!el.seeking&&Math.abs(el.currentTime-w)>0.02) el.currentTime=w; }
+    else {
+      const r=clamp(clipRate(),0.0625,16); if(Math.abs(el.playbackRate-r)>1e-3) el.playbackRate=r;
       if(el.paused) el.play().catch(()=>{});
-      if(!el.seeking&&(el.currentTime<sa-0.05||el.currentTime>=sb-0.03)) el.currentTime=sa;
-    } else {
-      const want=Math.min(segP?segPrev.time:sa+(prev?S.cue:clipTimeAt(now)),d-0.001);
-      const seekMode=segP||prev||!playing||S.clipLoop==='pingpong'||!!fxAt(now);
-      if(seekMode){ if(!el.paused) el.pause(); if(!el.seeking&&Math.abs(el.currentTime-want)>0.02) el.currentTime=want; }
-      else {
-        const r=clamp(clipRate(),0.0625,16); if(Math.abs(el.playbackRate-r)>1e-3) el.playbackRate=r;
-        if(el.paused) el.play().catch(()=>{});
-        let dr=Math.abs(el.currentTime-want); dr=Math.min(dr,sd-dr); if((dr>0.12||el.currentTime>=sb)&&!el.seeking) el.currentTime=want;
-      }
+      let dr=Math.abs(el.currentTime-w); dr=Math.min(dr,sd-dr); if((dr>0.12||el.currentTime>=sb)&&!el.seeking) el.currentTime=w;
     }
     if(el.readyState>=2&&(media.fresh||!el.requestVideoFrameCallback)){ media.fresh=false; uploadSource(el,el.videoWidth,el.videoHeight); }
   } else {
-    if(segP) gifT=segPrev.time; else if(follow) gifT=sa+(prev?S.cue:clipTimeAt(now)); else { gifFree=(gifFree+dt*S.mediaRate)%sd; gifT=sa+gifFree; }
+    gifT=want;
     const idx=gifIndex(gifT), m=media;
     if(idx!==m.shown&&!m.busy){ m.busy=true;
       m.dec.decode({frameIndex:idx}).then(({image})=>{ if(media===m){ uploadFrame(image); m.shown=idx; } image.close(); })
@@ -4435,7 +4560,7 @@ function fxRegions(dur){
   return out;
 }
 function syncHits(dur){
-  if(!(media&&S.syncOn&&clips.length<=1)) return [];
+  if(!oneCue()) return [];
   const t0=hitTarget(), P=syncPeriod(); if(!(P>0)) return t0<dur?[t0]:[];
   const out=[]; for(let t=t0-Math.floor(t0/P)*P,n=0;t<dur&&n<5000;t+=P,n++) out.push(t); return out;
 }
@@ -4446,11 +4571,13 @@ function renderTimelineStatic(w,h,dur){
   c.fillStyle='rgba(255,255,255,0.06)'; c.fillRect(pad,0,w-2*pad,h);
   // qué clip suena (franja de abajo)
   if(clips.length>1){ ensureCues(); const pts=[0,...cueTimes,dur];
-    for(let i=0;i<pts.length-1;i++){ const a=pts[i], b=pts[i+1]; if(a>=dur) break; c.fillStyle=CLIP_COLORS[orderAt(i)%CLIP_COLORS.length]; c.globalAlpha=0.55; c.fillRect(x(a),h-3*dpr,Math.max(1,x(b)-x(a)),3*dpr); }
+    for(let i=0;i<pts.length-1;i++){ const a=pts[i], b=pts[i+1]; if(a>=dur) break; c.fillStyle=clips[segIdx[i]].color; c.globalAlpha=0.6; c.fillRect(x(a),h-4*dpr,Math.max(1,x(b)-x(a)),4*dpr); }
     c.globalAlpha=1;
     for(let i=0;i<cueTimes.length;i++){ const t=cueTimes[i]; if(t>dur) break; const cx=x(t);
-      c.fillStyle=CLIP_COLORS[orderAt(i+1)%CLIP_COLORS.length]; c.beginPath(); c.arc(cx,h*0.55,2.2*dpr,0,6.2832); c.fill();
-      tlMarks.push({t,a:t,b:t,txt:L('tlCut').replace('{n}',orderAt(i+1)+1).replace('{t}',fmtT(t))}); }
+      const ci=segIdx[i+1], man=cueOv.has(cueList[i].k);
+      c.fillStyle=clips[ci].color; c.beginPath(); c.arc(cx,h*0.5,(man?3.4:2.6)*dpr,0,6.2832); c.fill();
+      if(man){ c.strokeStyle='#fff'; c.lineWidth=dpr; c.stroke(); }
+      tlMarks.push({t,a:t,b:t,cue:i,txt:L('tlCut').replace('{n}',(ci+1)+' · '+clipName(clips[ci])).replace('{t}',fmtT(t))}); }
   }
   // efectos de tiempo (franja de arriba)
   if(clips.some(c=>c.m)) for(const [a,b,type] of fxRegions(dur)){ c.fillStyle=FX_COLORS[type]||'#fff'; c.fillRect(x(a),0,Math.max(2*dpr,x(b)-x(a)),4*dpr);
@@ -4466,18 +4593,35 @@ function drawTimeline(now){
   const dpr=Math.min(2,window.devicePixelRatio||1), w=Math.round(r.width*dpr), h=Math.round(r.height*dpr);
   if(tl.width!==w||tl.height!==h){ tl.width=w; tl.height=h; tlKey=''; }
   const dur=Math.max(0.1,totalDur());
-  const key=[w,h,dur.toFixed(2),cueKey,JSON.stringify(S.clipFx),S.syncOn,S.cue,!!media,clips.length,clips.some(c=>c.m),S.bpm,S.gridStart,S.bpb,S.hitBar,S.hitBeat,S.hitMode,S.hitTime,S.syncRep,S.trimOn,S.trimA,S.trimB,S.cutOrder,lang].join('|');
+  const key=[w,h,dur.toFixed(2),cueKey,JSON.stringify(S.clipFx),oneCue(),!!media,clips.length,clips.some(c=>c.m),S.bpm,S.gridStart,S.bpb,S.hitBar,S.hitBeat,S.hitMode,S.hitTime,S.syncRep,S.trimOn,S.trimA,S.trimB,S.cutOrder,lang].join('|');
   if(key!==tlKey){ tlKey=key; renderTimelineStatic(w,h,dur); }
   tlx.clearRect(0,0,w,h); tlx.drawImage(tlS,0,0);
   const pad=TL_PAD*dpr, px=pad+clamp(now/dur,0,1)*(w-2*pad);
   tlx.fillStyle='#ffffff'; tlx.fillRect(px-0.75*dpr,0,1.5*dpr,h);
 }
 function tlTime(e){ const r=tl.getBoundingClientRect(); return clamp((e.clientX-r.left-TL_PAD)/Math.max(1,r.width-2*TL_PAD),0,1)*totalDur(); }
-tl.addEventListener('click',e=>seek(tlTime(e)));
+function tlNearCue(e){ const r=tl.getBoundingClientRect(), t=tlTime(e), tol=totalDur()*7/Math.max(1,r.width-2*TL_PAD);
+  return tlMarks.filter(m=>m.cue!=null&&Math.abs(m.t-t)<=tol).sort((p,q)=>Math.abs(p.t-t)-Math.abs(q.t-t))[0]; }
+const tlMenu=$('tlMenu');
+function closeTlMenu(){ tlMenu.hidden=true; tlMenu.innerHTML=''; }
+function openTlMenu(m,e){
+  const cue=cueList[m.cue]; if(!cue) return;
+  tlMenu.innerHTML=''; const p=document.createElement('p'); p.textContent=L('tlMenuT').replace('{t}',fmtT(cue.t)); tlMenu.appendChild(p);
+  const cur=cueOv.get(cue.k);
+  const pick=id=>{ if(id==null) cueOv.delete(cue.k); else cueOv.set(cue.k,id); assignVer++; tlKey=''; closeTlMenu(); renderClips(); };
+  clips.forEach(c=>{ const b=mkBtn('',()=>pick(c.id),''); b.innerHTML='<span class="sw" style="background:'+c.color+'"></span>'; b.append(clipName(c)); if(cur===c.id) b.classList.add('on'); tlMenu.appendChild(b); });
+  const au=mkBtn(L('tlAuto'),()=>pick(null),''); if(cur==null) au.classList.add('on'); tlMenu.appendChild(au);
+  tlMenu.appendChild(mkBtn(L('tlGo'),()=>{ closeTlMenu(); seek(cue.t); },''));
+  const wr=$('seekWrap').getBoundingClientRect(); tlMenu.hidden=false;
+  tlMenu.style.left=clamp(e.clientX-wr.left-20,0,Math.max(0,wr.width-tlMenu.offsetWidth))+'px';
+}
+tl.addEventListener('click',e=>{ e.stopPropagation(); const m=tlNearCue(e); if(m) openTlMenu(m,e); else { closeTlMenu(); seek(tlTime(e)); } });
+addEventListener('pointerdown',e=>{ if(!tlMenu.hidden&&!tlMenu.contains(e.target)&&e.target!==tl) closeTlMenu(); });
+addEventListener('keydown',e=>{ if(e.key==='Escape') closeTlMenu(); });
 tl.addEventListener('mousemove',e=>{
   const t=tlTime(e), tol=totalDur()*6/Math.max(1,tl.getBoundingClientRect().width);
   const hit=tlMarks.filter(m=>t>=m.a-tol&&t<=m.b+tol).sort((p,q)=>Math.abs(p.t-t)-Math.abs(q.t-t))[0];
-  tl.title=hit?hit.txt:fmtT(t);
+  tl.title=hit?hit.txt:fmtT(t); tl.style.cursor=tlNearCue(e)?'context-menu':'pointer';
 });
 
 /* ---------- Transporte ---------- */
@@ -4508,6 +4652,17 @@ function applyLang(){
   buildAll(); renderTracks(); renderPresets($('pSel').value); refreshNames(); refreshPlay(); refreshRec();
 }
 $('lang').onclick=()=>{ lang=lang==='es'?'en':'es'; applyLang(); persist(); };
+
+/* ---------- Pestañas y secciones (solo una abierta a la vez) ---------- */
+const panelEl=$('panel');
+function setTab(t){ panelEl.dataset.tab=t; document.querySelectorAll('#tabs button').forEach(b=>b.setAttribute('aria-selected',String(b.dataset.tab===t))); if(store.tab!==t){ store.tab=t; persist(); } }
+document.querySelectorAll('#tabs button').forEach(b=>b.onclick=()=>setTab(b.dataset.tab));
+document.querySelectorAll('#panel details').forEach(d=>d.addEventListener('toggle',()=>{
+  if(!d.open) return;
+  document.querySelectorAll('#panel details[open]').forEach(o=>{ if(o!==d) o.open=false; });
+  requestAnimationFrame(()=>{ const top=d.offsetTop-$('tabs').offsetHeight-10; if(panelEl.scrollTop>top||panelEl.scrollTop<top-40) panelEl.scrollTo({top:Math.max(0,top),behavior:'smooth'}); });
+}));
+setTab(store.tab||'clips');
 
 /* ---------- Inicio ---------- */
 initGL(); demoImage(); setSong(demoSong()); applyLang(); applyBlend();
