@@ -21,6 +21,7 @@ body{background:var(--ink);color:var(--text);font:14px/1.45 var(--font);display:
 #range{position:absolute;left:0;height:6px;border-radius:3px;background:rgba(199,166,255,.28);pointer-events:none}
 #seek{width:100%;accent-color:var(--accent);position:relative;margin:0}
 #time{font:13px var(--mono);color:var(--muted);white-space:nowrap}
+#diag{font:11px var(--mono);color:var(--muted);white-space:nowrap;opacity:0.8}
 #panel{grid-column:2;grid-row:1 / span 2;background:var(--panel);border-left:1px solid var(--line);overflow-y:auto;padding:16px;display:flex;flex-direction:column;gap:12px}
 h1{font:700 22px/1.1 var(--font);margin:0}
 h1 span{color:var(--accent)}
@@ -75,6 +76,7 @@ button.primary{background:var(--accent);color:#1a1228;border-color:var(--accent)
   <button id="play" class="primary" type="button" disabled>Reproducir</button>
   <div id="seekWrap"><div id="range"></div><input id="seek" type="range" min="0" max="1" step="0.01" value="0" aria-label="Posición"></div>
   <span id="time">0:00.0 / 0:00.0</span>
+  <span id="diag" title="Estado de cada archivo en la vista"></span>
 </div>
 
 <aside id="panel">
@@ -2187,30 +2189,51 @@ function makingRect(W,H){
 }
 function entRect(W,H){ const el=F.ent.el, k=(el.videoHeight||9)/(el.videoWidth||16), w=W*R.entW, h=w*k; return {x:R.entX*W-w/2, y:R.entY*H-h/2, w, h}; }
 let drawT=0;
+const vcache={};                          // último cuadro bueno de cada video: si está cargando se muestra ese y no negro
+function vsrc(k){ const el=F[k].el, ok=el.readyState>=2&&!el.seeking;
+  let cc=vcache[k]; if(!cc){ cc=vcache[k]={cv:document.createElement('canvas'),has:false,el:null}; }
+  if(cc.el!==el){ cc.el=el; cc.has=false; }
+  if(ok){ const vw=el.videoWidth, vh=el.videoHeight; if(vw&&!exporting){ const k2=Math.min(1,720/vw); const w=Math.round(vw*k2), h=Math.round(vh*k2);
+      if(cc.cv.width!==w||cc.cv.height!==h){ cc.cv.width=w; cc.cv.height=h; } cc.cv.getContext('2d').drawImage(el,0,0,w,h); cc.has=true; } return el; }
+  return cc.has?cc.cv:null; }
 function draw(c,W,H){
   c.fillStyle='#000'; c.fillRect(0,0,W,H);
-  if(F.making&&F.making.el.readyState>=2){
-    const r=makingRect(W,H), el=F.making.el;
-    if(r.w<W-1||r.h<H-1){ const vw=el.videoWidth, vh=el.videoHeight, s=r.cover*1.15; c.save(); c.filter='blur('+Math.round(W/40)+'px) brightness(0.55)'; c.drawImage(el,(W-vw*s)/2,(H-vh*s)/2,vw*s,vh*s); c.restore(); }
+  const mSrc=F.making?vsrc('making'):null;
+  if(mSrc){
+    const r=makingRect(W,H), el=mSrc;
+    if(r.w<W-1||r.h<H-1){ const vw=F.making.el.videoWidth, vh=F.making.el.videoHeight, s=r.cover*1.15; c.save(); c.filter='blur('+Math.round(W/40)+'px) brightness(0.55)'; c.drawImage(el,(W-vw*s)/2,(H-vh*s)/2,vw*s,vh*s); c.restore(); }
     c.drawImage(el,r.x,r.y,r.w,r.h);
   }
-  if(F.ent&&F.ent.el.readyState>=2){
+  const eSrc=F.ent?vsrc('ent'):null;
+  if(eSrc){
     const r=entRect(W,H), rad=R.entR*W/1080;
-    const layer=renderEnt(r.w,r.h,drawT);
+    const layer=renderEnt(r.w,r.h,drawT,eSrc);
     if(R.entA>=0.99){ c.save(); c.shadowColor='rgba(0,0,0,0.55)'; c.shadowBlur=W/36; c.beginPath(); c.roundRect(r.x,r.y,r.w,r.h,rad); c.fillStyle='#000'; c.fill(); c.restore(); }
     c.save(); c.globalAlpha=R.entA; c.beginPath(); c.roundRect(r.x,r.y,r.w,r.h,rad); c.clip(); c.drawImage(layer,r.x,r.y,r.w,r.h); c.restore();
   }
 }
 
 /* ---------- Reproducción en la vista (en pausa todo queda quieto) ---------- */
-function getNow(){ if(!playing) return pos; return F.audio?audioEl.currentTime:clockP0+(performance.now()-clockT0)/1000; }
+function getNow(){ return playing?clockP0+(performance.now()-clockT0)/1000:pos; }
+let audioErr='';
+function followAudio(t){            // el audio manda mientras suena bien; si se atora, el reloj sigue y el audio se alcanza
+  if(!F.audio) return;
+  if(!playing){ if(!audioEl.paused) audioEl.pause(); return; }
+  if(t>=audioEl.duration){ if(!audioEl.paused) audioEl.pause(); return; }
+  if(audioEl.paused&&!audioErr) audioEl.play().catch(e=>{ audioErr=e.name||'error'; });
+  if(audioEl.seeking||audioEl.readyState<3) return;
+  const d=audioEl.currentTime-t;
+  if(!audioEl.paused&&Math.abs(d)<0.3){ if(Math.abs(d)>0.02){ clockP0=audioEl.currentTime; clockT0=performance.now(); } }
+  else if(Math.abs(d)>=0.3) audioEl.currentTime=t;
+}
 function play(){ const [a,b]=reelRange(); if(b-a<0.1) return; if(pos<a||pos>=b-0.05) pos=a;
   playing=true; clockT0=performance.now(); clockP0=pos;
-  if(F.audio){ audioEl.currentTime=pos; audioEl.play().catch(()=>{ playing=false; refreshPlay(); }); }
+  audioErr='';
+  if(F.audio&&pos<audioEl.duration){ audioEl.currentTime=pos; audioEl.play().catch(e=>{ audioErr=e.name||'error'; say('El audio no pudo sonar ('+audioErr+'). Los videos siguen.'); }); }
   lastSeg=null; startVids(); refreshPlay(); }
 function startVids(){ const t=pos;
   if(F.making){ const el=F.making.el, w=makingTime(t); if(w>=0&&w<el.duration){ el.currentTime=w; el.play().catch(()=>{}); } }
-  if(F.ent&&!entReverse(t)){ F.ent.el.currentTime=entTime(t); F.ent.el.play().catch(()=>{}); } }
+  if(F.ent){ const el=F.ent.el; el.loop=R.entMode==='loop'; if(!entReverse(t)){ el.currentTime=entTime(t); el.play().catch(()=>{}); } } }
 function pause(){ pos=getNow(); playing=false; if(F.audio) audioEl.pause(); for(const k of ['making','ent']) if(F[k]) F[k].el.pause(); refreshPlay(); }
 function seekTo(t){ const was=playing; if(was) pause(); pos=clamp(t,0,songDur()); if(was) play(); }
 function refreshPlay(){ $('play').textContent=playing?'Pausar':'Reproducir'; }
@@ -2222,24 +2245,31 @@ function follow(el,want,seg,still){
   const D=el.duration;
   if(want<0||want>D){ if(!el.paused) el.pause(); return; }
   if(!playing||still){ if(!el.paused) el.pause(); if(!el.seeking&&Math.abs(el.currentTime-want)>0.03) el.currentTime=want; return; }
-  if(el.paused&&!el.seeking) el.play().catch(()=>{});
-  const d=want-el.currentTime;
   if(el.seeking) return;
-  if(seg||Math.abs(d)>0.6){ el.currentTime=want; el.playbackRate=1; }
-  else el.playbackRate=Math.abs(d)>0.04?clamp(1+d*1.5,0.75,1.25):1;      // corrige poco a poco, sin saltos
+  let d=want-el.currentTime;
+  if(el.loop&&D>0){ d=((d%D)+D)%D; if(d>D/2) d-=D; }                       // en Repetir, 0.1 s y D-0.1 s están cerca
+  const now=performance.now();
+  if(seg||(Math.abs(d)>1.5&&now-(el._seekAt||0)>1500)){ el._seekAt=now; el.currentTime=want; el.playbackRate=1; }
+  else el.playbackRate=Math.abs(d)>0.05?clamp(1+d*0.8,0.8,1.2):1;        // corrige poco a poco, sin saltos
+  if(el.paused&&!el.ended) el.play().catch(()=>{});
+  else if(el.ended){ el.currentTime=want; el.play().catch(()=>{}); }
 }
+let diagN=0;
 function frame(){
   if(!exporting){
     let t=getNow(); const [a,b]=reelRange();
     if(playing&&t>=b){ seekTo(a); t=a; }
+    followAudio(t);
     if(F.making) follow(F.making.el,makingTime(t),false);
-    if(F.ent){ const s=entSegIndex(t), jump=playing&&R.entMode==='beat'&&s!==lastSeg, rev=entReverse(t); if(rev!==lastRev){ lastRev=rev; } lastSeg=s; follow(F.ent.el,entTime(t),jump,rev); }
+    if(F.ent){ const s=entSegIndex(t), jump=playing&&R.entMode==='beat'&&s!==lastSeg, rev=entReverse(t); if(rev!==lastRev){ lastRev=rev; } lastSeg=s; F.ent.el.loop=R.entMode==='loop'; follow(F.ent.el,entTime(t),jump,rev); }
     drawT=t;
-    const r=cv.getBoundingClientRect(), W=Math.round(r.width*Math.min(2,devicePixelRatio||1)), H=Math.round(W*16/9);
+    const r=cv.getBoundingClientRect(), W=Math.min(540,Math.round(r.width*Math.min(2,devicePixelRatio||1))), H=Math.round(W*16/9);   // vista ligera: máx. 540 px
     if(W>0&&(cv.width!==W||cv.height!==H)){ cv.width=W; cv.height=H; }
     draw(cx,cv.width,cv.height);
     if(document.activeElement!==$('seek')) $('seek').value=t;
     $('time').textContent=fmt(t)+' / '+fmt(songDur());
+    if(++diagN%15===0){ const st=(n,el)=>!el?'':n+(el.error?' ✕':el.seeking?' …':el.paused?' ⏸':' ▶')+' '+(el.currentTime||0).toFixed(1)+(el.videoWidth?' ('+el.videoWidth+'×'+el.videoHeight+')':'');
+      $('diag').textContent=[st('FL',F.making&&F.making.el),st('Ent',F.ent&&F.ent.el),F.audio?st('Audio',audioEl)+(audioErr?' ✕ '+audioErr:''):''].filter(Boolean).join(' · '); }
   }
   requestAnimationFrame(frame);
 }
@@ -2449,9 +2479,9 @@ function fxBlobs(c,w,h,e){
 }
 
 /* Arma la capa del entretenimiento con sus efectos para el segundo t */
-function renderEnt(w,h,t){
+function renderEnt(w,h,t,src){
   w=Math.max(2,Math.round(w)); h=Math.max(2,Math.round(h));
-  size(fxCv,w,h); fxCx.clearRect(0,0,w,h); fxCx.drawImage(F.ent.el,0,0,w,h);
+  size(fxCv,w,h); fxCx.clearRect(0,0,w,h); fxCx.drawImage(src||F.ent.el,0,0,w,h);
   if(!anyFx()) return fxCv;
   copyTo(origCv,origCx,fxCv,w,h); analyze(w,h);
   const e=beatEnergy(t);
@@ -2624,7 +2654,7 @@ async function exportReel(){
     }
     venc=new VideoEncoder({output:(c,m)=>muxer.addVideoChunk(c,m),error:e=>{ err=e; }}); venc.configure(cfg);
     const rc=document.createElement('canvas'); rc.width=W; rc.height=H; const rx=rc.getContext('2d',{alpha:false});
-    for(const k of ['making','ent']) if(F[k]){ F[k].el.pause(); F[k].el.playbackRate=1; }
+    for(const k of ['making','ent']) if(F[k]){ F[k].el.pause(); F[k].el.playbackRate=1; F[k].el.loop=false; }
     resetBlobs();
     const t0=performance.now();
     for(let i=0;i<frames;i++){
