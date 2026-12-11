@@ -94,7 +94,7 @@ button.primary{background:var(--accent);color:#1a1228;border-color:var(--accent)
 
   <section>
     <h2><b>2</b> Ritmo</h2>
-    <div class="row"><label for="bpm">BPM</label><input id="bpm" type="number" min="40" max="300" step="0.01"></div>
+    <div class="row"><label for="bpm">BPM</label><input id="bpm" type="number" min="40" max="300" step="1"></div>
     <div class="row"><label for="every">Cambiar de trozo</label>
       <select id="every">
         <option value="1">En cada tiempo</option>
@@ -2300,9 +2300,12 @@ class FrameSource{
     for(let i=k;i<this.S.length&&i<k+64;i++) this.startUs=Math.min(this.startUs,this.S[i].us);
   }
   onOut(f){
-    if(this.capture){ const us=f.timestamp; if(!this.cache.has(us)&&us>=this.capture.from&&us<=this.capture.to){
-        const job=createImageBitmap(f,this.capture.opt).then(b=>{ this.cache.set(us,b); }).catch(()=>{}).finally(()=>f.close()); this.jobs.push(job); }
-      else f.close(); this.lastOut=us; this.wakeUp(); return; }
+    this.lastProg=performance.now();
+    if(this.capture){ const us=f.timestamp;
+      if(!this.cache.has(us)&&us>=this.capture.from&&us<=this.capture.to){       // copia propia: el cuadro del decodificador se suelta enseguida
+        const w=this.capture.w, h=Math.max(2,Math.round(w*f.displayHeight/f.displayWidth)), c=new OffscreenCanvas(w,h);
+        try{ c.getContext('2d').drawImage(f,0,0,w,h); this.cache.set(us,c); }catch(e){} }
+      f.close(); this.lastOut=us; this.wakeUp(); return; }
     if(f.timestamp<this.wantUs){ this.closedUs=Math.max(this.closedUs,f.timestamp); f.close(); }
     else this.out.push(f);
     this.wakeUp();
@@ -2310,12 +2313,14 @@ class FrameSource{
   wakeUp(){ const w=this.wake; this.wake=null; if(w) w(); }
   sleep(){ return new Promise(r=>{ this.wake=r; setTimeout(()=>{ if(this.wake===r){ this.wake=null; r(); } },30); }); }
   async pump(done){
-    let guard=0;
+    let guard=0; this.lastProg=performance.now();
     while(!done()){
       if(this.err) throw this.err;
+      if(this.abort) throw new Error('abort');
+      if(performance.now()-this.lastProg>2500) throw new Error('stall');      // el decodificador se atoró: mejor usar el otro método
       if(this.next<this.S.length&&this.dec.decodeQueueSize<6){
         const s=this.S[this.next++], data=await this.rd.read(s.off,s.size);
-        this.dec.decode(new EncodedVideoChunk({type:s.key?'key':'delta',timestamp:s.us,data}));
+        this.dec.decode(new EncodedVideoChunk({type:s.key?'key':'delta',timestamp:s.us,data})); this.lastProg=performance.now();
         continue; }
       if(this.next>=this.S.length&&!this.flushed){ this.flushed=true; await this.dec.flush().catch(e=>{ this.err=e; }); continue; }
       await this.sleep();
@@ -2335,25 +2340,27 @@ class FrameSource{
     const f=this.out.find(f=>f.timestamp>=us)||null;
     if(this.cur&&this.cur!==f){ try{ this.cur.close(); }catch(e){} }
     if(f){ this.out.splice(this.out.indexOf(f),1); }
+    while(this.out.length>3) this.out.pop().close();      // no acaparar cuadros del decodificador
     this.cur=f; return f;
   }
   /* Cuadro para el segundo t yendo hacia atrás: decodifica el grupo de cuadros una vez y lo guarda chico en memoria */
   async frameBack(t,w){
     const s=this.sampleAt(t), us=s.us;
     w=Math.max(16,Math.round(w));
-    if(!this.cache||this.cacheW!==w){ if(this.cache) for(const b of this.cache.values()) b.close(); this.cache=new Map(); this.cacheW=w; }
+    if(!this.cache||this.cacheW!==w){ this.cache=new Map(); this.cacheW=w; }
     if(this.cache.has(us)) return this.cache.get(us);
     const k=this.keyBefore(s.i), sk=this.S[k];
     let from=Infinity; for(let i=k;i<=s.i+8&&i<this.S.length;i++) from=Math.min(from,this.S[i].us);
-    this.restart(k); this.jobs=[]; this.lastOut=-1;
-    this.capture={from:Math.min(from,sk.us),to:us,opt:{resizeWidth:w,resizeQuality:'medium'}};
+    this.restart(k); this.lastOut=-1;
+    this.capture={from:Math.min(from,sk.us),to:us,w};
     await this.pump(()=>this.lastOut>=us);
-    await Promise.all(this.jobs); this.capture=null;
-    if(this.cache.size>240){ const ks=[...this.cache.keys()].sort((a,b)=>Math.abs(b-us)-Math.abs(a-us)); for(const x of ks.slice(0,this.cache.size-180)){ this.cache.get(x).close(); this.cache.delete(x); } }
+    this.capture=null;
+    if(this.cache.size>240){ const ks=[...this.cache.keys()].sort((a,b)=>Math.abs(b-us)-Math.abs(a-us)); for(const x of ks.slice(0,this.cache.size-180)) this.cache.delete(x); }
     this.closedUs=Infinity;           // obliga a frameAt a reiniciar: estos cuadros ya se usaron
     return this.cache.get(us)||null;
   }
-  close(){ try{ if(this.cur) this.cur.close(); }catch(e){} for(const f of this.out||[]) f.close(); if(this.cache) for(const b of this.cache.values()) b.close(); try{ if(this.dec&&this.dec.state!=='closed') this.dec.close(); }catch(e){} }
+  release(){ try{ if(this.cur) this.cur.close(); }catch(e){} this.cur=null; for(const f of this.out||[]) f.close(); this.out=[]; try{ if(this.dec&&this.dec.state!=='closed') this.dec.close(); }catch(e){} this.dec=null; }
+  close(){ try{ if(this.cur) this.cur.close(); }catch(e){} for(const f of this.out||[]) f.close(); this.cache=null; try{ if(this.dec&&this.dec.state!=='closed') this.dec.close(); }catch(e){} }
 }
 
 /* ---------- Dibujo (el mismo para la vista y para el video) ---------- */
@@ -2751,7 +2758,8 @@ bind('entCY','entCY',v=>Math.round(v*100)+'%');
 document.querySelectorAll('#entAsp button').forEach(b=>b.onclick=()=>{ R.entAsp=b.dataset.v; persist(); refreshUI(); });
 bind('zoom','zoom',v=>Math.round(v*100)+'%');
 bind('grid','grid',v=>v.toFixed(3)+' s',refreshUI);
-$('bpm').value=R.bpm; $('bpm').onchange=()=>{ const v=+$('bpm').value; if(v>=40&&v<=300){ R.bpm=v; persist(); } else $('bpm').value=R.bpm; refreshUI(); };
+$('bpm').value=R.bpm; $('bpm').oninput=()=>{ const v=+$('bpm').value; if(v>=40&&v<=300&&Math.abs(v-Math.round(v))<0.002){ R.bpm=Math.round(v); $('bpm').value=R.bpm; persist(); refreshUI(); } };
+$('bpm').onchange=()=>{ const v=+$('bpm').value; if(v>=40&&v<=300){ R.bpm=v; persist(); } else $('bpm').value=R.bpm; refreshUI(); };
 $('every').value=String(R.every); $('every').onchange=()=>{ R.every=+$('every').value; persist(); refreshUI(); };
 $('order').value=R.order; $('order').onchange=()=>{ R.order=$('order').value; persist(); };
 $('shuffle').onclick=()=>{ R.seed++; persist(); };
@@ -2846,10 +2854,15 @@ async function exportReel(){
     for(const k of ['making','ent']) if(F[k]){ F[k].el.pause(); F[k].el.playbackRate=1; F[k].el.loop=false; }
     resetBlobs();
     st('Preparando los videos…');
+    for(const k of ['making','ent']) if(F[k]&&F[k].fs) F[k].fs.release();      // suelta el decodificador de la vista previa
     for(const k of ['making','ent']) if(F[k]){ fsx[k]=await FrameSource.open(F[k].file).catch(()=>null); }
     async function getSrc(k,vt,back,w){        // cuadro rápido con WebCodecs; si falla, el método de búsqueda de siempre
       const el=F[k].el, d=el.duration||0, tt=clamp(vt,0,Math.max(0,d-0.001));
-      if(fsx[k]){ try{ const f=back?await fsx[k].frameBack(tt,w):await fsx[k].frameAt(tt); if(f) return f; }catch(e){ console.log('[reels] fast '+k,e); } try{ fsx[k].close(); }catch(e){} fsx[k]=null; }
+      if(fsx[k]){ const fs=fsx[k]; let to;
+        try{ const f=await Promise.race([back?fs.frameBack(tt,w):fs.frameAt(tt), new Promise((_,rej)=>{ to=setTimeout(()=>rej(new Error('timeout')),5000); })]); clearTimeout(to); if(f) return f; }
+        catch(e){ clearTimeout(to); console.log('[reels] fast '+k,e); }
+        fs.abort=true; try{ fs.close(); }catch(e){} fsx[k]=null; say('Cambié a modo seguro para terminar la exportación (más lento).'); }
+      if(cancelExp) throw {cancel:true};
       await seekVideo(el,tt); return el; }
     console.log('[reels] export fast', Object.keys(fsx).filter(k=>fsx[k]).join(',')||'none');
     const t0=performance.now();
