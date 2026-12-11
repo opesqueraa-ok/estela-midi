@@ -4,6 +4,10 @@ A browser app for making music visualizers: MIDI notes over an animated backgrou
 
 **Use it:** open the GitHub Pages link of this repository (or open `index.html` directly on your computer).
 
+## Estela Reels (`reels.html`)
+
+A second, simpler page for fast 9:16 reels: drop your FL Studio screen recording, one long entertainment video and the beat WAV, type the BPM, and export. It syncs the recording to the WAV by comparing their sound, cuts the entertainment video into beat-length pieces on its own, lets you drag the overlay into place, and shows a small timer of how long each video took.
+
 ## What you need
 
 - **Chrome or Edge, up to date.** MP4 export uses the video encoder built into those browsers. Other browsers may export WebM or not export at all.
