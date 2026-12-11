@@ -110,6 +110,7 @@ button.primary{background:var(--accent);color:#1a1228;border-color:var(--accent)
     <p class="hint" id="modeHint"></p>
     <div class="btns" id="beatBtns"><button id="shuffle" type="button">Otro orden de trozos</button>
       <select id="order" aria-label="Orden de los trozos"><option value="mix">Mezclado</option><option value="seq">En orden</option></select></div>
+    <div class="row"><label for="entSp">Velocidad</label><output id="entSpOut"></output><input id="entSp" type="range" min="0.25" max="4" step="0.05"></div>
     <div class="row"><label for="entW">Tamaño</label><output id="entWOut"></output><input id="entW" type="range" min="0.2" max="1" step="0.01"></div>
     <div class="row"><label for="entR">Esquinas redondeadas</label><output id="entROut"></output><input id="entR" type="range" min="0" max="80" step="1"></div>
     <div class="row"><label for="entA">Opacidad</label><output id="entAOut"></output><input id="entA" type="range" min="0.1" max="1" step="0.01"></div>
@@ -125,9 +126,6 @@ button.primary{background:var(--accent);color:#1a1228;border-color:var(--accent)
     <h2><b>4</b> Cómo se hizo</h2>
     <div class="row"><label for="zoom">Zoom</label><output id="zoomOut"></output><input id="zoom" type="range" min="0.2" max="3" step="0.01"></div>
     <p class="hint">Arrastra el fondo para elegir qué parte de FL se ve. Con poco zoom se ve completo, con un fondo desenfocado.</p>
-    <div class="row"><label for="off">Sincronía con el audio</label><output id="offOut"></output><input id="off" type="range" min="-30" max="120" step="0.01"></div>
-    <div class="btns"><button type="button" data-nudge="-0.05">−0.05 s</button><button type="button" data-nudge="0.05">+0.05 s</button><button id="resync" type="button">Detectar otra vez</button></div>
-    <p class="hint" id="syncMsg">Al subir la grabación y el WAV, la app los sincroniza sola comparando su sonido.</p>
   </section>
 
   <section>
@@ -2068,7 +2066,7 @@ const fmtClock=t=>{ t=Math.floor(t); const h=Math.floor(t/3600), m=Math.floor(t/
 function say(t){ $('msg').textContent=t||''; if(t) setTimeout(()=>{ if($('msg').textContent===t) $('msg').textContent=''; },8000); }
 
 /* ---------- Ajustes (se guardan; los archivos no) ---------- */
-const R={bpm:120,every:2,grid:0,entMode:'beat',order:'mix',seed:1,entX:0.5,entY:0.27,entW:0.86,entR:28,entA:1,fxColor:false,colThr:0.6,colSpeed:1,colMix:1,fxGlitch:false,glThr:0.7,glAmt:0.7,glSize:1,fxTopo:false,topoLv:8,topoW:1,topoBase:'tint',topoScan:true,topoMove:0.3,fxBlob:false,blobMask:true,blobN:10,blobShape:'box',blobLabel:'id_xy',blobText:'OBJ {id}',blobLinks:'none',blobLineStyle:'solid',blobInside:'none',blobSize:1,blobThresh:0.35,blobDark:false,blobSmooth:0.5,blobBeat:1,blobW:1,blobFill:0,blobGlow:0,blobFont:1,blobDot:false,blobColor:'#ff8fb8',zoom:1,panX:0,panY:0,len:30,q:1080,fps:30};
+const R={bpm:120,every:2,grid:0,entMode:'beat',order:'mix',seed:1,entX:0.5,entY:0.27,entW:0.86,entR:28,entA:1,entSp:1,fxColor:false,colThr:0.6,colSpeed:1,colMix:1,fxGlitch:false,glThr:0.7,glAmt:0.7,glSize:1,fxTopo:false,topoLv:8,topoW:1,topoBase:'tint',topoScan:true,topoMove:0.3,fxBlob:false,blobMask:true,blobN:10,blobShape:'box',blobLabel:'id_xy',blobText:'OBJ {id}',blobLinks:'none',blobLineStyle:'solid',blobInside:'none',blobSize:1,blobThresh:0.35,blobDark:false,blobSmooth:0.5,blobBeat:1,blobW:1,blobFill:0,blobGlow:0,blobFont:1,blobDot:false,blobColor:'#ff8fb8',zoom:1,panX:0,panY:0,len:30,q:1080,fps:30};
 const LS='estela-reels-v1';
 try{ const j=JSON.parse(localStorage.getItem(LS)||'null'); if(j) for(const k in R) if(typeof j[k]===typeof R[k]) R[k]=j[k]; }catch(e){}
 if(R.entMode==='free') R.entMode='loop';
@@ -2101,11 +2099,10 @@ async function setFile(k,file){
     if(k==='audio'){ const url=URL.createObjectURL(file); audioEl.src=url; await new Promise((res,rej)=>{ audioEl.onloadedmetadata=res; audioEl.onerror=rej; }); F.audio={file,el:audioEl,url}; }
     else F[k]=await makeVideo(file);
   }catch(e){ say(k==='audio'?'Ese audio no se pudo abrir. Prueba con WAV.':'Ese video no se pudo abrir. Usa MP4 (H.264) o WebM.'); refreshUI(); return; }
-  if(k==='making'||k==='audio') autoSync();
   refreshUI();
 }
 function slotInfo(k){ const s=F[k]; if(!s) return null; const d=k==='audio'?audioEl.duration:s.el.duration; return s.file.name+' · '+fmt(d||0); }
-const SLOT_HINT={making:'Video · ocupa toda la pantalla',ent:'Un video largo · la app lo corta sola',audio:'Es el sonido del reel'};
+const SLOT_HINT={making:'Video · recortado al mismo largo que el WAV',ent:'Un video largo · la app lo corta sola',audio:'Es el sonido del reel'};
 document.querySelectorAll('.slot').forEach(sl=>{
   const k=sl.dataset.slot, inp=sl.querySelector('input');
   inp.onchange=()=>{ if(inp.files[0]) setFile(k,inp.files[0]); inp.value=''; };
@@ -2129,7 +2126,7 @@ function snapBar(t){ const b=beatSec()*4, n=Math.round((t-R.grid)/b); return Mat
 
 // Trozos: el video largo se divide en trozos de un intervalo y se reparten sin repetir hasta usarlos todos
 let permKey='', perm=[0];
-function slots(){ const d=F.ent?F.ent.el.duration||0:0; return Math.max(1,Math.floor(d/interval())); }
+function slots(){ const d=F.ent?F.ent.el.duration||0:0; return Math.max(1,Math.floor(d/(interval()*R.entSp))); }
 function getPerm(){ const n=slots(), key=n+':'+R.seed+':'+R.order; if(key===permKey) return perm; permKey=key;
   perm=[...Array(n).keys()];
   if(R.order==='mix'){ let s=R.seed*9301+49297; const rnd=()=>{ s=(s*1103515245+12345)&0x7fffffff; return s/0x7fffffff; };
@@ -2138,48 +2135,18 @@ function getPerm(){ const n=slots(), key=n+':'+R.seed+':'+R.order; if(key===perm
 function entTime(t){                 // segundo del video de entretenimiento para el segundo t de la canción
   const el=F.ent.el, D=el.duration||0; if(!D) return 0;
   const [a]=reelRange();
-  if(R.entMode==='loop') return Math.min(D-0.02,((t-a)%D+D)%D);
-  if(R.entMode==='pingpong'){ const x=((t-a)%(2*D)+2*D)%(2*D); return Math.min(D-0.02,x<D?x:2*D-x); }
-  const I=interval(), k=Math.floor((t-R.grid)/I), kk=k<0?0:k, p=getPerm(), slot=p[((kk%p.length)+p.length)%p.length];
+  const sp=R.entSp, v=(t-a)*sp;
+  if(R.entMode==='loop') return Math.min(D-0.02,(v%D+D)%D);
+  if(R.entMode==='pingpong'){ const x=(v%(2*D)+2*D)%(2*D); return Math.min(D-0.02,x<D?x:2*D-x); }
+  const I=interval(), C=I*sp, k=Math.floor((t-R.grid)/I), kk=k<0?0:k, p=getPerm(), slot=p[((kk%p.length)+p.length)%p.length];
   const segStart=R.grid+kk*I, u=k<0?t-(R.grid-I):t-segStart;
-  return Math.min(D-0.02,slot*I+clamp(u,0,I));
+  return Math.min(D-0.02,slot*C+clamp(u,0,I)*sp);
 }
 function entSegIndex(t){ return R.entMode==='beat'?Math.floor((t-R.grid)/interval()):0; }
-function entReverse(t){ if(R.entMode!=='pingpong'||!F.ent) return false; const D=F.ent.el.duration||0, [a]=reelRange(); if(!D) return false; return ((t-a)%(2*D)+2*D)%(2*D)>=D; }
+function entReverse(t){ if(R.entMode!=='pingpong'||!F.ent) return false; const D=F.ent.el.duration||0, [a]=reelRange(); if(!D) return false; const v=(t-a)*R.entSp; return (v%(2*D)+2*D)%(2*D)>=D; }
 const makingTime=t=>t+off;
 
 /* ---------- Sincronía automática (compara el sonido de la grabación con el WAV) ---------- */
-let syncTok=0;
-async function onsetEnv(file){
-  const buf=await new OfflineAudioContext(1,1,44100).decodeAudioData(await file.arrayBuffer());
-  const sr=buf.sampleRate, hop=Math.round(sr/100), n=Math.floor(buf.length/hop), e=new Float32Array(n), A=buf.getChannelData(0), B=buf.numberOfChannels>1?buf.getChannelData(1):A;
-  for(let i=0;i<n;i++){ let s=0; for(let j=i*hop,z=j+hop;j<z;j++){ const v=A[j]+B[j]; s+=v*v; } e[i]=Math.sqrt(s/hop); }
-  const o=new Float32Array(n); let m=0; for(let i=1;i<n;i++){ o[i]=Math.max(0,e[i]-e[i-1]); m+=o[i]; } m/=n||1;
-  let sd=0; for(let i=0;i<n;i++){ o[i]-=m; sd+=o[i]*o[i]; } sd=Math.sqrt(sd/(n||1))||1; for(let i=0;i<n;i++) o[i]/=sd;
-  return o;
-}
-async function autoSync(){
-  if(!F.making||!F.audio) return;
-  const tok=++syncTok; $('syncMsg').textContent='Sincronizando la grabación con el audio…';
-  try{
-    if(F.making.file.size>2.5e9) throw new Error('grande');
-    const [m,w]=await Promise.all([onsetEnv(F.making.file),onsetEnv(F.audio.file)]);
-    if(tok!==syncTok) return;
-    const W=Math.min(w.length,6000), minOv=Math.min(W,m.length)*0.4;   // compara hasta 60 s del beat
-    let best=-1e9, bestL=0, scores=[];
-    for(let L=-Math.min(W-200,1000);L<m.length-200;L++){
-      let s=0,c=0; const i0=Math.max(0,-L), i1=Math.min(W,m.length-L);
-      for(let i=i0;i<i1;i++){ s+=w[i]*m[i+L]; c++; }
-      if(c<minOv) continue; s/=Math.sqrt(c); scores.push([L,s]); if(s>best){ best=s; bestL=L; } }
-    let second=-1e9; for(const [L,s] of scores) if(Math.abs(L-bestL)>50&&s>second) second=s;
-    off=bestL/100; syncControls();
-    $('syncMsg').textContent='Sincronizado solo: '+(off>=0?'en tu grabación el beat empieza en el segundo '+off.toFixed(2)+'.':'tu grabación empieza '+(-off).toFixed(2)+' s después del inicio del beat.')
-      +(second>0&&best<second*1.06?' Revísalo reproduciendo: tu beat se repite mucho y podría estar un compás corrido.':'');
-  }catch(e){ if(tok!==syncTok) return; console.log('[reels] sync',e);
-    $('syncMsg').textContent='No pude leer el sonido de la grabación. Ajusta la sincronía a mano con el control de arriba.'; }
-  refreshUI();
-}
-
 /* ---------- Dibujo (el mismo para la vista y para el video) ---------- */
 const cv=$('cv'), cx=cv.getContext('2d');
 function makingRect(W,H){
@@ -2233,14 +2200,14 @@ function play(){ const [a,b]=reelRange(); if(b-a<0.1) return; if(pos<a||pos>=b-0
   lastSeg=null; startVids(); refreshPlay(); }
 function startVids(){ const t=pos;
   if(F.making){ const el=F.making.el, w=makingTime(t); if(w>=0&&w<el.duration){ el.currentTime=w; el.play().catch(()=>{}); } }
-  if(F.ent){ const el=F.ent.el; el.loop=R.entMode==='loop'; if(!entReverse(t)){ el.currentTime=entTime(t); el.play().catch(()=>{}); } } }
+  if(F.ent){ const el=F.ent.el; el.loop=R.entMode==='loop'; if(!entReverse(t)){ el.currentTime=entTime(t); el.playbackRate=R.entSp; el.play().catch(()=>{}); } } }
 function pause(){ pos=getNow(); playing=false; if(F.audio) audioEl.pause(); for(const k of ['making','ent']) if(F[k]) F[k].el.pause(); refreshPlay(); }
 function seekTo(t){ const was=playing; if(was) pause(); pos=clamp(t,0,songDur()); if(was) play(); }
 function refreshPlay(){ $('play').textContent=playing?'Pausar':'Reproducir'; }
 $('play').onclick=()=>playing?pause():play();
 addEventListener('keydown',e=>{ if(e.code==='Space'&&!/^(INPUT|SELECT|BUTTON)$/.test(e.target.tagName)){ e.preventDefault(); playing?pause():play(); } });
 let lastSeg=null, lastRev=false;
-function follow(el,want,seg,still){
+function follow(el,want,seg,still,rate=1){
   if(!el||!el.duration) return;
   const D=el.duration;
   if(want<0||want>D){ if(!el.paused) el.pause(); return; }
@@ -2249,8 +2216,8 @@ function follow(el,want,seg,still){
   let d=want-el.currentTime;
   if(el.loop&&D>0){ d=((d%D)+D)%D; if(d>D/2) d-=D; }                       // en Repetir, 0.1 s y D-0.1 s están cerca
   const now=performance.now();
-  if(seg||(Math.abs(d)>1.5&&now-(el._seekAt||0)>1500)){ el._seekAt=now; el.currentTime=want; el.playbackRate=1; }
-  else el.playbackRate=Math.abs(d)>0.05?clamp(1+d*0.8,0.8,1.2):1;        // corrige poco a poco, sin saltos
+  if(seg||(Math.abs(d)>1.5&&now-(el._seekAt||0)>1500)){ el._seekAt=now; el.currentTime=want; el.playbackRate=rate; }
+  else el.playbackRate=rate*(Math.abs(d)>0.05*rate?clamp(1+d/rate*0.8,0.8,1.2):1);        // corrige poco a poco, sin saltos
   if(el.paused&&!el.ended) el.play().catch(()=>{});
   else if(el.ended){ el.currentTime=want; el.play().catch(()=>{}); }
 }
@@ -2261,7 +2228,7 @@ function frame(){
     if(playing&&t>=b){ seekTo(a); t=a; }
     followAudio(t);
     if(F.making) follow(F.making.el,makingTime(t),false);
-    if(F.ent){ const s=entSegIndex(t), jump=playing&&R.entMode==='beat'&&s!==lastSeg, rev=entReverse(t); if(rev!==lastRev){ lastRev=rev; } lastSeg=s; F.ent.el.loop=R.entMode==='loop'; follow(F.ent.el,entTime(t),jump,rev); }
+    if(F.ent){ const s=entSegIndex(t), jump=playing&&R.entMode==='beat'&&s!==lastSeg, rev=entReverse(t); if(rev!==lastRev){ lastRev=rev; } lastSeg=s; F.ent.el.loop=R.entMode==='loop'; follow(F.ent.el,entTime(t),jump,rev,R.entSp); }
     drawT=t;
     const r=cv.getBoundingClientRect(), W=Math.min(540,Math.round(r.width*Math.min(2,devicePixelRatio||1))), H=Math.round(W*16/9);   // vista ligera: máx. 540 px
     if(W>0&&(cv.width!==W||cv.height!==H)){ cv.width=W; cv.height=H; }
@@ -2560,6 +2527,7 @@ function bind(id,key,fmtv,on){ const el=$(id), out=$(id+'Out');
 bind('entW','entW',v=>Math.round(v*100)+'%');
 bind('entR','entR',v=>Math.round(v)+' px');
 bind('entA','entA',v=>Math.round(v*100)+'%');
+bind('entSp','entSp',v=>'×'+v.toFixed(2),refreshUI);
 bind('zoom','zoom',v=>Math.round(v*100)+'%');
 bind('grid','grid',v=>v.toFixed(3)+' s',refreshUI);
 $('bpm').value=R.bpm; $('bpm').onchange=()=>{ const v=+$('bpm').value; if(v>=40&&v<=300){ R.bpm=v; persist(); } else $('bpm').value=R.bpm; refreshUI(); };
@@ -2570,13 +2538,9 @@ document.querySelectorAll('#entMode button').forEach(b=>b.onclick=()=>{ R.entMod
 $('len').value=String(R.len); $('len').onchange=()=>{ R.len=+$('len').value; persist(); refreshUI(); };
 $('q').value=String(R.q); $('q').onchange=()=>{ R.q=+$('q').value; persist(); };
 $('fps').value=String(R.fps); $('fps').onchange=()=>{ R.fps=+$('fps').value; persist(); };
-$('off').oninput=()=>{ off=+$('off').value; $('offOut').textContent=(off>=0?'+':'')+off.toFixed(2)+' s'; };
-document.querySelectorAll('[data-nudge]').forEach(b=>b.onclick=()=>{ off=+(off+ +b.dataset.nudge).toFixed(3); syncControls(); });
-$('resync').onclick=autoSync;
 $('startAt').oninput=()=>{ start=snapBar(+$('startAt').value); refreshUI(); };
 $('startHere').onclick=()=>{ start=snapBar(getNow()); refreshUI(); };
 function syncControls(){
-  $('off').value=off; $('offOut').textContent=(off>=0?'+':'')+off.toFixed(2)+' s';
   $('entW').value=R.entW; $('entWOut').textContent=Math.round(R.entW*100)+'%';
 }
 function refreshUI(){
@@ -2596,11 +2560,11 @@ function refreshUI(){
   $('modeHint').textContent=R.entMode==='beat'?'Corta el video en trozos y cambia en cada golpe.':R.entMode==='loop'?'De inicio a fin, y otra vez desde el inicio.':'De inicio a fin y luego en reversa, sin parar. (En la vista la reversa se ve a saltos; en el MP4 sale fluida.)';
   $('gridOut').textContent=R.grid.toFixed(3)+' s';
   // Calculadora
-  const I=interval(), D=F.ent?F.ent.el.duration||0:0, L=b-a, changes=L>0?Math.ceil(L/I):0, n=D?Math.floor(D/I):0;
+  const I=interval(), D=F.ent?F.ent.el.duration||0:0, L=b-a, changes=L>0?Math.ceil(L/I):0, n=D?Math.floor(D/(I*R.entSp)):0;
   let t='1 tiempo = '+beatSec().toFixed(3)+' s · cada trozo = '+I.toFixed(3)+' s';
   if(L>0) t+='\nEl reel ('+fmt(L)+') tiene '+changes+' cambios';
   if(D) t+='\nTu video da '+n+' trozos distintos'+(changes&&n?(n>=changes?' · no se repite ninguno':' · cada uno sale unas '+Math.ceil(changes/n)+' veces'):'');
-  else t+='\nPara que no se repitan, el video de entretenimiento debe durar al menos '+fmt(changes*I||I*16);
+  else t+='\nPara que no se repitan, el video de entretenimiento debe durar al menos '+fmt((changes*I||I*16)*R.entSp);
   $('calc').textContent=t; $('calc').style.whiteSpace='pre-line';
   syncControls();
 }
