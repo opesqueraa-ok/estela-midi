@@ -74,6 +74,15 @@ button.primary{background:var(--accent);color:#14304d;border-color:var(--accent)
 .seg button{padding-left:4px;padding-right:4px}
 .seg button.on{border-color:var(--accent);color:var(--accent);background:var(--panel)}
 #pCopy{grid-column:span 2}
+.trk{display:grid;grid-template-columns:1fr auto auto;gap:2px 6px;align-items:center;border:1px solid var(--line);border-radius:8px;padding:6px 8px;font-size:12px}
+.trk b{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.trk span{grid-column:1;color:var(--muted);font-size:11px}
+.trk label{grid-row:1 / span 2;grid-column:2;display:flex;flex-direction:column;align-items:center;color:var(--muted);font-size:10px}
+.trk input{width:62px;background:var(--raise);color:var(--text);border:1px solid var(--line);border-radius:6px;padding:3px 4px;font:12px var(--mono)}
+.trk button{grid-row:1 / span 2;grid-column:3;padding:4px 8px}
+#trkList{display:flex;flex-direction:column;gap:5px}
+.trkSlot{border-style:dashed;padding:7px 10px}
+.trkSlot strong{font-size:12px}
 #vidHold{position:fixed;left:0;bottom:0;width:2px;height:2px;opacity:0.01;pointer-events:none;overflow:hidden;z-index:-1}
 #vidHold video{width:2px;height:2px}
 .btns{display:flex;gap:6px;flex-wrap:wrap}
@@ -120,6 +129,8 @@ input[type=color]{width:44px;height:28px;border:1px solid var(--line);border-rad
   <div class="sec open" data-short="Video"><h2><b>1</b> Tu video</h2><div class="body">
     <label class="slot" data-slot="video"><strong>Video editado</strong><span class="info"></span><input type="file" accept="video/*,.mp4,.mov,.webm,.mkv,.m4v"></label>
     <label class="slot" data-slot="wav"><strong>Audio aparte (WAV)</strong><span class="info"></span><input type="file" accept="audio/*,.wav,.mp3,.flac,.aif,.aiff"></label>
+    <label class="slot trkSlot" id="trkSlot"><strong>+ Pista de un instrumento (MIDI o WAV)</strong><span class="info">Opcional · para que un generador siga solo ese sonido (ej. hats.wav, drums.mid)</span><input type="file" multiple accept=".mid,.midi,audio/*,.wav,.mp3,.flac,.aif,.aiff"></label>
+    <div id="trkList"></div>
     <p class="hint" id="audSrc"></p>
     <p class="hint" id="anaState"></p>
     <div class="btns"><button id="rmWav" type="button">Quitar WAV</button><button id="newVid" type="button">Nuevo video</button></div>
@@ -2147,7 +2158,7 @@ async function setFile(k,file){
 function snapFps(f){ for(const [s,v] of [[23.976,24000/1001],[24,24],[25,25],[29.97,30000/1001],[30,30],[48,48],[50,50],[59.94,60000/1001],[60,60]]) if(Math.abs(f-s)<0.08) return v; return Math.round(f*100)/100; }
 function slotInfo(k){ const s=F[k]; if(!s) return null; const d=k==='video'?s.el.duration:(audioEl.src&&F.wav?audioEl.duration:0); return s.file.name+(d?' · '+fmt(d):''); }
 const SLOT_HINT={video:'Ya cortado y sincronizado, con o sin audio',wav:'Opcional · si lo subes, suena en lugar del audio del video'};
-document.querySelectorAll('.slot').forEach(sl=>{
+document.querySelectorAll('.slot[data-slot]').forEach(sl=>{
   const k=sl.dataset.slot, inp=sl.querySelector('input');
   inp.onchange=()=>{ if(inp.files[0]) setFile(k,inp.files[0]); inp.value=''; };
   sl.addEventListener('dragover',e=>{ e.preventDefault(); sl.classList.add('over'); });
@@ -2156,7 +2167,7 @@ document.querySelectorAll('.slot').forEach(sl=>{
 });
 addEventListener('dragover',e=>e.preventDefault());
 addEventListener('drop',e=>{ if(e.target.closest('.slot')) return; e.preventDefault();
-  for(const f of e.dataTransfer.files){ if(/^audio\//.test(f.type)||/\.(wav|mp3|flac|aiff?)$/i.test(f.name)) setFile('wav',f); else if(/^video\//.test(f.type)||/\.(mp4|mov|webm|mkv|m4v)$/i.test(f.name)) setFile('video',f); } });
+  for(const f of e.dataTransfer.files){ if(/\.midi?$/i.test(f.name)){ addTrack(f); continue; } if(/^audio\//.test(f.type)||/\.(wav|mp3|flac|aiff?)$/i.test(f.name)) setFile('wav',f); else if(/^video\//.test(f.type)||/\.(mp4|mov|webm|mkv|m4v)$/i.test(f.name)) setFile('video',f); } });
 $('newVid').onclick=()=>{ if(exporting) return; if(playing) pause(); for(const k in F) freeSlot(k); setAudioSource(); start=0; pos=0; resetTimer(); refreshUI(); };
 $('rmWav').onclick=()=>{ if(exporting) return; if(playing) pause(); freeSlot('wav'); setAudioSource(); refreshUI(); };
 
@@ -2217,7 +2228,13 @@ function genPal(q){ const T=PAL.text;
   switch(q.color){ case 'a': return {a:PAL.a,b:PAL.a,text:T}; case 'b': return {a:PAL.b,b:PAL.b,text:T}; case 'white': return {a:[255,255,255],b:[255,255,255],text:T};
     case 'custom': return {a:hexRgb(q.c1),b:hexRgb(q.c2),text:T}; } return PAL; }
 function drawGen(c,p,G,r,t,k){
-  const q=Object.assign({},DEF_PRM,p.prm||{}), P=genPal(q), g=p.gain||1;
+  const q=Object.assign({},DEF_PRM,p.prm||{}), ts=trackSource(q);
+  if(!ts) return drawGen2(c,p,G,r,t,k,q);
+  const main=AN; ts.an.bpm=main?main.bpm:0; ts.an.beat0=main?main.beat0:0; AN=ts.an;          // esta pieza sigue su pista (MIDI o WAV)
+  try{ drawGen2(c,p,G,r,t-ts.off,k,q); } finally { AN=main; }
+}
+function drawGen2(c,p,G,r,t,k,q){
+  const P=genPal(q), g=p.gain||1;
   patchLW(c);
   const simple=!q.echo&&!q.glow&&q.mirror==='none'&&!q.bounce&&!q.shake&&!q.flash&&q.opacity>=1&&q.blend==='source-over';
   CP=q;
@@ -2538,6 +2555,14 @@ async function analyzeAudio(file){
     const buf=await new OfflineAudioContext(1,1,44100).decodeAudioData(await file.arrayBuffer()); if(tok!==ANtok) return;
     const sr=buf.sampleRate, L=buf.length, ch=buf.numberOfChannels, d=new Float32Array(L);
     for(let c=0;c<ch;c++){ const x=buf.getChannelData(c); for(let i=0;i<L;i++) d[i]+=x[i]/ch; }
+    const A=await analyzeData(d,sr,()=>tok!==ANtok); if(!A) return;
+    AN=A;
+    if(tok===ANtok&&typeof onAudioReady==='function') onAudioReady();
+    if(tok===ANtok) $('anaState').textContent='Audio listo: '+AN.kick.length+' golpes graves, '+AN.snare.length+' de caja, '+AN.hat.length+' de hats.';
+  }catch(e){ console.log('[reels] audio',e); if(tok===ANtok) $('anaState').textContent=F.wav?'No pude leer el WAV: los generadores se quedarán quietos.':'Tu video no trae audio que yo pueda leer: sube el WAV aparte para que los generadores se muevan.'; }
+}
+async function analyzeData(d,sr,stale){
+    const L=d.length;
     const N=1024, hop=Math.round(sr/AFPS), n=Math.max(1,Math.floor(L/hop)), win=new Float32Array(N).map((_,i)=>0.5-0.5*Math.cos(2*Math.PI*i/(N-1)));
     const re=new Float32Array(N), im=new Float32Array(N), bin=sr/N;
     const low=new Float32Array(n), mid=new Float32Array(n), high=new Float32Array(n), rms=new Float32Array(n), spec=new Float32Array(n*NB);
@@ -2551,7 +2576,7 @@ async function analyzeAudio(file){
       for(let k=1;k<N/2;k++){ const m=re[k]*re[k]+im[k]*im[k], fr=k*bin; if(fr>=fL[0]&&fr<fL[1]) sl+=m; else if(fr>=fM[0]&&fr<fM[1]) sm+=m; else if(fr>=fH[0]&&fr<fH[1]) sh+=m; }
       low[f]=Math.sqrt(sl); mid[f]=Math.sqrt(sm); high[f]=Math.sqrt(sh);
       for(let b=0;b<NB;b++){ let m=0; for(let k=bandK[b];k<=Math.max(bandK[b],bandK[b+1]-1)&&k<N/2;k++){ const v=re[k]*re[k]+im[k]*im[k]; if(v>m) m=v; } spec[f*NB+b]=Math.log10(Math.sqrt(m)+1e-6); }
-      if(f%2000===0) await tick();
+      if(f%2000===0){ await tick(); if(stale()) return null; }
     }
     const norm=a=>{ const s=Array.from(a).filter(v=>v>0).sort((x,y)=>x-y), p=s.length?s[Math.floor(s.length*0.97)]:1; for(let i=0;i<a.length;i++) a[i]=Math.min(1.2,a[i]/(p||1)); };
     norm(low); norm(mid); norm(high); norm(rms);
@@ -2568,10 +2593,70 @@ async function analyzeAudio(file){
       let b4=bl*4, bb=-1; for(let x=bl*4-4;x<=bl*4+4;x+=0.1){ const v=ac(x); if(v>bb){ bb=v; b4=x; } }
       const lag=b4/4; let bo=0, bs=-1; for(let o=0;o<lag;o+=0.5){ let s2=0; for(let x=o;x<n-1;x+=lag) s2+=od[Math.round(x)]; if(s2>bs){ bs=s2; bo=o; } }
       A.bpm=60*AFPS/lag; A.beat0=bo/AFPS; if(n<AFPS*3) A.bpm=0; }
-    AN=A;
-    if(tok===ANtok&&typeof onAudioReady==='function') onAudioReady();
-    if(tok===ANtok) $('anaState').textContent='Audio listo: '+AN.kick.length+' golpes graves, '+AN.snare.length+' de caja, '+AN.hat.length+' de hats.';
-  }catch(e){ console.log('[reels] audio',e); if(tok===ANtok) $('anaState').textContent=F.wav?'No pude leer el WAV: los generadores se quedarán quietos.':'Tu video no trae audio que yo pueda leer: sube el WAV aparte para que los generadores se muevan.'; }
+    A.all=(()=>{ const fl=new Float32Array(n); for(let i=1;i<n;i++){ let s2=0; for(let b=0;b<NB;b++) s2+=Math.max(0,spec[i*NB+b]-spec[(i-1)*NB+b]); fl[i]=s2; }
+      const out=[]; let last=-1e9; for(let i=2;i<n-2;i++){ let m=0,c=0; for(let j=Math.max(0,i-25);j<Math.min(n,i+25);j++){ m+=fl[j]; c++; } if(fl[i]>m/c*2+0.3&&fl[i]>=fl[i-1]&&fl[i]>=fl[i+1]&&rms[i]>0.1&&(i-last)/AFPS>=0.05){ out.push(i/AFPS); last=i; } } return out; })();
+    A.id=++anSeq; return A;
+}
+let anSeq=0;
+/* ---------- Pistas de instrumentos: un WAV o un MIDI para que un generador siga solo ese sonido ---------- */
+const TRK=new Map(); let trkSeq=0;
+function trackAN(A){ A.low=A.mid=A.high=A.rms; A.kick=A.snare=A.hat=A.all; return A; }     // todo sigue a ese instrumento
+async function addTrack(file){
+  const id=++trkSeq, isMidi=/\.midi?$/i.test(file.name)||file.type==='audio/midi'||file.type==='audio/x-midi';
+  const tr={id,name:file.name.replace(/\.[^.]+$/,''),kind:isMidi?'midi':'wav',off:0,state:'Leyendo…',cache:new Map()}; TRK.set(id,tr); refreshTracks();
+  try{
+    if(isMidi){ tr.notes=parseMidi(new Uint8Array(await file.arrayBuffer())); if(!tr.notes.length) throw new Error('sin notas');
+      const cnt=new Map(); for(const n of tr.notes) cnt.set(n.p,(cnt.get(n.p)||0)+1); tr.pitches=[...cnt].sort((a,b)=>a[0]-b[0]);
+      tr.state=tr.notes.length+' notas · '+tr.pitches.length+' distintas'; }
+    else { const buf=await new OfflineAudioContext(1,1,44100).decodeAudioData(await file.arrayBuffer()), ch=buf.numberOfChannels, d=new Float32Array(buf.length);
+      for(let c=0;c<ch;c++){ const x=buf.getChannelData(c); for(let i=0;i<d.length;i++) d[i]+=x[i]/ch; }
+      tr.an=trackAN(await analyzeData(d,buf.sampleRate,()=>!TRK.has(id))); tr.state=tr.an.all.length+' golpes'; }
+  }catch(e){ console.log('[reels] pista',e); tr.state='No se pudo leer'; tr.bad=true; }
+  refreshTracks(); return tr;
+}
+const NOTE_N=['C','C#','D','D#','E','F','F#','G','G#','A','A#','B'];
+const noteName=p=>NOTE_N[p%12]+Math.floor(p/12);                 // como en FL Studio: 60 = C5
+function trackSource(q){                                         // el análisis que usa la pieza, o null
+  if(!String(q.src).startsWith('trk:')) return null; const tr=TRK.get(+q.src.slice(4)); if(!tr||tr.bad) return null;
+  if(tr.kind==='wav') return tr.an?{an:tr.an,off:tr.off}:null;
+  const key=String(q.note||'all'); let A=tr.cache.get(key);
+  if(!A){ A=midiAN(tr.notes.filter(n=>key==='all'||n.p===+key)); tr.cache.set(key,A); } return {an:A,off:tr.off};
+}
+function midiAN(notes){                                          // convierte notas MIDI en lo mismo que da el audio
+  const end=notes.reduce((m,n)=>Math.max(m,n.t1),0)+1, n=Math.ceil(end*AFPS)+2, rms=new Float32Array(n), spec=new Float32Array(n*NB);
+  let pmin=127, pmax=0; for(const x of notes){ pmin=Math.min(pmin,x.p); pmax=Math.max(pmax,x.p); }
+  const sr=22050, data=new Float32Array(Math.ceil(end*sr));
+  for(const x of notes){ const v=x.v/127, i0=Math.floor(x.t0*AFPS), i1=Math.min(n-1,Math.ceil((x.t1+0.25)*AFPS));
+    const bc=pmax>pmin?Math.round((x.p-pmin)/(pmax-pmin)*(NB-1)):Math.floor(NB/2);
+    for(let i=Math.max(0,i0);i<=i1;i++){ const tt=i/AFPS, a=tt-x.t0, held=tt<=x.t1, e=v*(held?0.35+0.65*Math.exp(-a*7):(0.35+0.65*Math.exp(-(x.t1-x.t0)*7))*Math.exp(-(tt-x.t1)*20));
+      if(e>rms[i]) rms[i]=e; for(let db=-2;db<=2;db++){ const b=bc+db; if(b<0||b>=NB) continue; const w=e*(1-Math.abs(db)*0.35); if(w>spec[i*NB+b]) spec[i*NB+b]=w; } }
+    const f=440*Math.pow(2,(x.p-69)/12), s0=Math.floor(x.t0*sr), s1=Math.min(data.length,Math.ceil((x.t1+0.25)*sr));
+    for(let s2=Math.max(0,s0);s2<s1;s2++){ const tt=s2/sr, a=tt-x.t0, held=tt<=x.t1, e=v*0.5*(held?0.35+0.65*Math.exp(-a*7):0.35*Math.exp(-(tt-x.t1)*20)); data[s2]+=Math.sin(6.283*f*a)*e; } }
+  let mx=0; for(const v of data) mx=Math.max(mx,Math.abs(v)); if(mx>0.95) for(let i=0;i<data.length;i++) data[i]*=0.95/mx;
+  const cum=new Float32Array(n+1); for(let i=0;i<n;i++) cum[i+1]=cum[i]+rms[i]/AFPS;
+  const hits=[]; for(const x of notes.slice().sort((a,b)=>a.t0-b.t0)) if(!hits.length||x.t0-hits[hits.length-1]>0.02) hits.push(x.t0);
+  return {id:++anSeq,n,low:rms,mid:rms,high:rms,rms,spec,cum,kick:hits,snare:hits,hat:hits,all:hits,data,sr,dur:end,bpm:AN?AN.bpm:0,beat0:AN?AN.beat0:0};
+}
+function parseMidi(b){                                           // lee un .mid (formato 0 o 1) con sus cambios de tempo
+  let p=0; const u32=()=>(b[p++]<<24|b[p++]<<16|b[p++]<<8|b[p++])>>>0, u16=()=>b[p++]<<8|b[p++], vlq=()=>{ let v=0, c; do{ c=b[p++]; v=v*128+(c&127); }while(c&128); return v; };
+  if(String.fromCharCode(b[0],b[1],b[2],b[3])!=='MThd') throw new Error('no es MIDI');
+  p=4; const hl=u32(), h0=p; u16(); const nt=u16(), div=u16(); p=h0+hl;
+  const tempos=[[0,500000]], raw=[];
+  for(let k=0;k<nt&&p<b.length;k++){ const id=String.fromCharCode(b[p],b[p+1],b[p+2],b[p+3]); p+=4; const len=u32(), end=p+len; if(id!=='MTrk'){ p=end; continue; }
+    let tick=0, rs=0; const on=new Map();
+    while(p<end){ tick+=vlq(); let st=b[p]; if(st&128) p++; else st=rs;
+      if(st===0xFF){ const ty=b[p++], l=vlq(); if(ty===0x51) tempos.push([tick,b[p]<<16|b[p+1]<<8|b[p+2]]); p+=l; continue; }
+      if(st===0xF0||st===0xF7){ p+=vlq(); continue; }
+      rs=st; const hi=st&0xF0, ch=st&15;
+      if(hi===0x80||hi===0x90){ const note=b[p++], vel=b[p++], key=ch*128+note;
+        if(hi===0x90&&vel>0){ if(on.has(key)) raw.push({...on.get(key),off:tick}); on.set(key,{p:note,v:vel,on:tick}); }
+        else if(on.has(key)){ raw.push({...on.get(key),off:tick}); on.delete(key); } }
+      else if(hi===0xC0||hi===0xD0) p+=1; else p+=2; }
+    for(const x of on.values()) raw.push({...x,off:x.on+(div&0x8000?1:div)}); p=end; }
+  tempos.sort((a,c)=>a[0]-c[0]);
+  const smpte=div&0x8000, tps=smpte?(256-(div>>8))*(div&255):0;
+  const sec=tk=>{ if(smpte) return tk/tps; let s2=0, last=0, us=500000; for(const [t2,u] of tempos){ if(t2>=tk) break; s2+=(t2-last)*us/div/1e6; last=t2; us=u; } return s2+(tk-last)*us/div/1e6; };
+  return raw.map(x=>({p:x.p,v:x.v,t0:sec(x.on),t1:Math.max(sec(x.off),sec(x.on)+0.03)})).sort((a,c)=>a.t0-c.t0);
 }
 const FN=1024;
 function fft(re,im){ const n=re.length; for(let i=1,j=0;i<n;i++){ let bit=n>>1; for(;j&bit;bit>>=1) j^=bit; j^=bit; if(i<j){ [re[i],re[j]]=[re[j],re[i]]; [im[i],im[j]]=[im[j],im[i]]; } }
@@ -2582,9 +2667,10 @@ function fft(re,im){ const n=re.length; for(let i=1,j=0;i<n;i++){ let bit=n>>1; 
 function lv(a,t){ if(!AN) return 0; const x=t*AFPS, i=Math.floor(x), f=x-i; if(i<0||i>=AN.n-1) return 0; return a[i]*(1-f)+a[i+1]*f; }
 /* Ajustes de la pieza que se está dibujando (CP): a qué reacciona, subida, caída, umbral, picos, velocidad, cantidad, tamaño… */
 let CP=null;
-const DEF_PRM={src:'auto',attack:0,release:0,thr:0,punch:1,speed:1,amount:1,size:1,thick:1,echo:0,opacity:1,glow:0,color:'auto',c1:'#ffffff',c2:'#ffd27a',blend:'source-over',mirror:'none',bounce:0,shake:0,flash:0};
+const DEF_PRM={src:'auto',note:'all',attack:0,release:0,thr:0,punch:1,speed:1,amount:1,size:1,thick:1,echo:0,opacity:1,glow:0,color:'auto',c1:'#ffffff',c2:'#ffd27a',blend:'source-over',mirror:'none',bounce:0,shake:0,flash:0};
 const isHit=s=>s==='kick'||s==='snare'||s==='hat';
-const plainCP=()=>!CP||(CP.src==='auto'&&!CP.attack&&!CP.release&&!CP.thr&&CP.punch===1);
+const SRC=()=>!CP||String(CP.src).startsWith('trk:')?'auto':CP.src;
+const plainCP=()=>!CP||(SRC()==='auto'&&!CP.attack&&!CP.release&&!CP.thr&&CP.punch===1);
 const QN=n=>Math.max(1,Math.round(n*(CP?CP.amount:1))), SZ=()=>CP?CP.size:1, MT=t=>t*(CP?CP.speed:1);
 function envOf(x,n,stride,off,rel,att){ const a=new Float32Array(n), ac=att>0?1-Math.exp(-1/(AFPS*att)):1, rc=rel>0?Math.exp(-1/(AFPS*rel)):0; let y=0;
   for(let i=0;i<n;i++){ const v=x[i*stride+off]; if(v>y) y+=(v-y)*ac; else y=rel>0?Math.max(v,y*rc):v; a[i]=y; } return a; }
@@ -2593,7 +2679,7 @@ function envArr(name){                         // la señal con subida y caída 
   let x=AN[name]; if(isHit(name)){ x=new Float32Array(AN.n); for(const h of AN[name]){ const i=Math.round(h*AFPS); if(i<AN.n) x[i]=1; } }
   a=envOf(x,AN.n,1,0,CP.release||(isHit(name)?0.15:0),CP.attack); if(C.size>60) C.clear(); C.set(key,a); return a; }
 function shape(v){ if(CP.thr>0) v=Math.max(0,(v-CP.thr)/(1-CP.thr)); return CP.punch!==1?Math.pow(Math.max(0,v),CP.punch):v; }
-function band(name,t){ if(!AN) return 0; if(plainCP()) return lv(AN[name],t); return shape(lv(envArr(CP.src==='auto'?name:CP.src),t)); }
+function band(name,t){ if(!AN) return 0; if(plainCP()) return lv(AN[name],t); return shape(lv(envArr(SRC()==='auto'?name:SRC()),t)); }
 function specAt(t,out){ out=out||new Float32Array(NB); if(!AN) return out; const i=clamp(Math.round(t*AFPS),0,AN.n-1);
   if(!CP||(!CP.attack&&!CP.release&&!CP.thr&&CP.punch===1)){ for(let b=0;b<NB;b++) out[b]=AN.spec[i*NB+b]; return out; }
   let S=AN.spec; if(CP.attack||CP.release){ const C=AN.envC||(AN.envC=new Map()), key='spec|'+CP.attack+'|'+CP.release; S=C.get(key);
@@ -2601,13 +2687,13 @@ function specAt(t,out){ out=out||new Float32Array(NB); if(!AN) return out; const
   for(let b=0;b<NB;b++) out[b]=shape(S[i*NB+b]); return out; }
 function lastHit(list,t){ let lo=0, hi=list.length-1, r=-1; while(lo<=hi){ const m=(lo+hi)>>1; if(list[m]<=t){ r=m; lo=m+1; } else hi=m-1; } return r; }
 function hitEnv(name,t,decay){ if(!AN) return 0;
-  if(CP&&CP.src!=='auto'&&!isHit(CP.src)) return shape(lv(envArr(CP.src),t));      // reacciona a una banda en vez de a los golpes
-  const L=AN[CP&&isHit(CP.src)?CP.src:name], i=lastHit(L,t); if(i<0) return 0; const a=t-L[i];
+  if(CP&&SRC()!=='auto'&&!isHit(SRC())) return shape(lv(envArr(SRC()),t));      // reacciona a una banda en vez de a los golpes
+  const L=AN[CP&&isHit(SRC())?SRC():name], i=lastHit(L,t); if(i<0) return 0; const a=t-L[i];
   let v=Math.exp(-a*(CP&&CP.release>0?3/CP.release:decay)); if(CP&&CP.attack>0) v*=Math.min(1,a/CP.attack); return CP?shape(v):v; }
-function hitsIn(name,t0,t1){ if(!AN) return []; if(CP&&isHit(CP.src)) name=CP.src; const L=AN[name], out=[]; for(let i=Math.max(0,lastHit(L,t0));i<L.length&&L[i]<=t1;i++) if(L[i]>t0) out.push([i,L[i]]); return out; }
+function hitsIn(name,t0,t1){ if(!AN) return []; if(CP&&isHit(SRC())) name=SRC(); const L=AN[name], out=[]; for(let i=Math.max(0,lastHit(L,t0));i<L.length&&L[i]<=t1;i++) if(L[i]>t0) out.push([i,L[i]]); return out; }
 function phase(t){ if(!AN) return MT(t)*0.3; const x=clamp(t*AFPS,0,AN.n), i=Math.floor(x); return (AN.cum[Math.min(i,AN.n)]+(x-i)*(AN.rms[Math.min(i,AN.n-1)]||0)/AFPS)*(CP?CP.speed:1); }
 let peakCache=null;
-function peaks(a,b,n){ const key=a+':'+b+':'+n+':'+!!AN; if(peakCache&&peakCache.key===key) return peakCache.v; const v=new Float32Array(n);
+function peaks(a,b,n){ const key=a+':'+b+':'+n+':'+(AN?AN.id:0); if(peakCache&&peakCache.key===key) return peakCache.v; const v=new Float32Array(n);
   if(AN){ for(let i=0;i<n;i++){ const s=Math.floor((a+(b-a)*i/n)*AFPS), e=Math.max(s+1,Math.floor((a+(b-a)*(i+1)/n)*AFPS)); let m=0; for(let j=Math.max(0,s);j<e&&j<AN.n;j++) m=Math.max(m,AN.rms[j]); v[i]=Math.min(1,m); } }
   peakCache={key,v}; return v; }
 
@@ -3008,6 +3094,21 @@ document.querySelectorAll('#genTabs button').forEach(b=>b.onclick=()=>{ genTab=b
 { const box=$('tplGrid'); for(const k in TEMPLATES){ const b=document.createElement('button'); b.type='button'; b.className='tpl'; b.dataset.v=k; const c2=document.createElement('canvas'); c2.width=180; c2.height=320;
     b.appendChild(c2); b.appendChild(document.createTextNode(TPL_INFO[k])); b.onclick=()=>{ applyTemplate(k); refreshGen(); say('Plantilla '+TPL_INFO[k]+' puesta. Cámbiala como quieras.'); }; box.appendChild(b); } }
 let thumbsFor=null;
+/* Pistas de instrumentos (MIDI o WAV) */
+{ const inp=$('trkSlot').querySelector('input'), sl=$('trkSlot');
+  inp.onchange=()=>{ for(const f of inp.files) addTrack(f); inp.value=''; };
+  sl.addEventListener('dragover',e=>{ e.preventDefault(); sl.classList.add('over'); }); sl.addEventListener('dragleave',()=>sl.classList.remove('over'));
+  sl.addEventListener('drop',e=>{ e.preventDefault(); e.stopPropagation(); sl.classList.remove('over'); for(const f of e.dataTransfer.files) addTrack(f); }); }
+function refreshTracks(){
+  const box=$('trkList'); box.innerHTML='';
+  for(const tr of TRK.values()){ const used=R.pieces.filter(p=>p.prm&&p.prm.src==='trk:'+tr.id).length, row=document.createElement('div'); row.className='trk';
+    row.innerHTML='<b></b><label title="Si la pista empieza antes o después que el video">Mover s<input type="number" step="0.01"></label><button type="button" title="Quitar pista">✕</button><span></span>';
+    row.querySelector('b').textContent=(tr.kind==='midi'?'MIDI · ':'WAV · ')+tr.name; row.querySelector('span').textContent=tr.state+(used?' · la usan '+used:'');
+    const ni=row.querySelector('input'); ni.value=tr.off; ni.oninput=()=>{ tr.off=+ni.value||0; };
+    row.querySelector('button').onclick=()=>{ TRK.delete(tr.id); refreshTracks(); };
+    box.appendChild(row); }
+  const p=selP(); if(p) buildPrm(p);
+}
 function onAudioReady(){ thumbsFor=null; if(SECS[2].classList.contains('open')) refreshGen(); }
 function refreshGen(){
   document.querySelectorAll('#genTabs button').forEach(b=>b.classList.toggle('on',b.dataset.v===genTab));
@@ -3082,6 +3183,18 @@ function buildPrm(p){
   for(const it of T[3]){ const [key,lab,help,a,b,step,u]=it, row=document.createElement('div'); row.className='row';
     if((key==='c1'||key==='c2')&&q.color!=='custom') continue;
     const L='<label>'+lab+(help?' <small>'+help+'</small>':'')+'</label>';
+    if(key==='src'){ row.innerHTML=L+'<span></span>'; const sl=document.createElement('select');
+      const add=(par,v,l)=>{ const o=document.createElement('option'); o.value=v; o.textContent=l; par.appendChild(o); };
+      const g1=document.createElement('optgroup'); g1.label='Del audio'; for(const [v,l] of b) add(g1,v,l); sl.appendChild(g1);
+      if(TRK.size){ const g2=document.createElement('optgroup'); g2.label='Tus pistas'; for(const tr of TRK.values()) add(g2,'trk:'+tr.id,(tr.kind==='midi'?'MIDI · ':'WAV · ')+tr.name); sl.appendChild(g2); }
+      const cur=String(q.src); sl.value=cur.startsWith('trk:')&&!TRK.has(+cur.slice(4))?'auto':cur;
+      sl.onchange=()=>{ set('src',sl.value); set('note','all'); refreshTracks(); }; row.appendChild(sl); inner.appendChild(row);
+      const tr=cur.startsWith('trk:')?TRK.get(+cur.slice(4)):null;
+      if(tr&&tr.kind==='midi'&&tr.pitches){ const r2=document.createElement('div'); r2.className='row'; r2.innerHTML='<label>Nota <small>del MIDI</small></label><span></span>'; const ns=document.createElement('select');
+        add(ns,'all','Todas las notas'); for(const [pc,n] of tr.pitches) add(ns,String(pc),noteName(pc)+' · '+n+' golpes'); ns.value=String(q.note||'all'); ns.onchange=()=>set('note',ns.value); r2.appendChild(ns); inner.appendChild(r2); }
+      const up=document.createElement('button'); up.type='button'; up.textContent='+ Subir MIDI o WAV para esta pieza'; const fi=document.createElement('input'); fi.type='file'; fi.accept='.mid,.midi,audio/*,.wav,.mp3,.flac,.aif,.aiff'; fi.hidden=true;
+      up.onclick=()=>fi.click(); fi.onchange=async()=>{ const f=fi.files[0]; if(!f) return; const t2=await addTrack(f); if(!t2.bad){ set('src','trk:'+t2.id); set('note','all'); } refreshTracks(); };
+      inner.appendChild(up); inner.appendChild(fi); continue; }
     if(a==='sel'){ row.innerHTML=L+'<span></span>'; const sl=document.createElement('select'); for(const [v,l] of b){ const o=document.createElement('option'); o.value=v; o.textContent=l; sl.appendChild(o); } sl.value=q[key];
       sl.onchange=()=>{ set(key,sl.value); if(key==='color') buildPrm(p); }; row.appendChild(sl); }
     else if(a==='col'){ row.innerHTML=L; const ci=document.createElement('input'); ci.type='color'; ci.value=q[key]; ci.oninput=()=>set(key,ci.value); row.appendChild(ci); }
