@@ -1,0 +1,135 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>WaveKit · demo de reproductor de loops</title>
+<style>
+:root{color-scheme:dark;--ink:#0d0b14;--panel:#16131f;--raise:#201c2c;--line:#2e283d;--text:#ece8f5;--muted:#9a92b0;--accent:#c7a6ff}
+*{box-sizing:border-box}
+body{margin:0;background:var(--ink);color:var(--text);font:14px/1.45 system-ui,sans-serif;display:grid;grid-template-columns:minmax(0,1fr) 300px;min-height:100vh}
+main{padding:20px;display:flex;flex-direction:column;gap:14px}
+#cv{width:100%;height:260px;background:#000;border:1px solid var(--line);border-radius:12px;cursor:pointer;display:block}
+.bar{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+aside{background:var(--panel);border-left:1px solid var(--line);padding:16px;display:flex;flex-direction:column;gap:12px;overflow-y:auto}
+h1{font-size:20px;margin:0}
+h2{font-size:13px;margin:8px 0 0;color:var(--accent);text-transform:uppercase;letter-spacing:.06em}
+label{display:flex;flex-direction:column;gap:4px;color:var(--muted);font-size:13px}
+label.chk{flex-direction:row;align-items:center;gap:8px;color:var(--text)}
+select,input[type=number]{background:var(--raise);color:var(--text);border:1px solid var(--line);border-radius:7px;padding:6px 8px;font:inherit}
+input[type=range]{accent-color:var(--accent);width:100%}
+button{font:inherit;color:var(--text);background:var(--raise);border:1px solid var(--line);border-radius:8px;padding:7px 12px;cursor:pointer}
+button:hover{border-color:var(--accent)}
+button.primary{background:var(--accent);color:#1a1228;border-color:var(--accent);font-weight:600}
+.row{display:flex;gap:6px;align-items:center}
+.row output{min-width:64px;text-align:center;font:600 14px ui-monospace,monospace}
+small,.hint{color:var(--muted);font-size:12px}
+#time{font:13px ui-monospace,monospace;color:var(--muted)}
+</style>
+</head>
+<body>
+<main>
+  <h1>Reproductor de loops</h1>
+  <div class="bar">
+    <input id="file" type="file" accept="audio/*">
+    <button id="play" class="primary" disabled>Reproducir</button>
+    <span id="time">0:00.00 / 0:00.00</span>
+  </div>
+  <canvas id="cv"></canvas>
+  <p class="hint">En "Loop completo" haz clic en la onda para saltar a esa parte.</p>
+
+  <h2>Tono y velocidad</h2>
+  <div class="bar">
+    <span>Semitonos</span>
+    <div class="row"><button data-st="-1">−1</button><output id="stOut">0</output><button data-st="1">+1</button><button data-st="0">Reset</button></div>
+    <span>Velocidad</span>
+    <div class="row" style="min-width:240px"><input id="speed" type="range" min="0.5" max="2" step="0.01" value="1"><output id="spOut">×1.00</output></div>
+    <label class="chk"><input id="keep" type="checkbox" checked> Mantener el tono al cambiar la velocidad</label>
+  </div>
+  <div class="bar">
+    <label>BPM original <input id="bpmFrom" type="number" min="40" max="300" step="0.01" value="140"></label>
+    <label>Llevar a BPM <input id="bpmTo" type="number" min="40" max="300" step="0.01" value="140"></label>
+    <button id="toBpm">Aplicar</button>
+    <small id="guess"></small>
+  </div>
+</main>
+
+<aside>
+  <h2>Waveform</h2>
+  <label>Tipo
+    <select id="mode">
+      <option value="overview">Loop completo (con cabezal)</option>
+      <option value="wave">Waveform que se desplaza</option>
+      <option value="osc">Osciloscopio</option>
+      <option value="spectrum">Espectro (barras)</option>
+      <option value="spectrogram">Espectrograma</option>
+    </select>
+  </label>
+  <div id="opts"></div>
+  <label>Color <input id="color" type="color" value="#ffffff"></label>
+  <label>Segundo color <input id="color2" type="color" value="#c7a6ff"></label>
+  <label>Modo de color
+    <select id="colorMode"><option value="solid">Un color</option><option value="gradient">Degradado</option><option value="level">Según la altura</option></select>
+  </label>
+  <label>Brillo <input id="glow" type="range" min="0" max="3" step="0.05" value="1"></label>
+</aside>
+
+<script src="waveform.js"></script>
+<script>
+const $=id=>document.getElementById(id);
+const ctx=new AudioContext();
+let player=null, an=null;
+const vis=WaveKit.createVisualizer($('cv'),null,{mode:'overview'});
+
+// Opciones que se muestran según el tipo (mismas que tiene Estela)
+const OPTS={
+  overview:[['waveStyle','Estilo',['fill','outline','bars','top']],['metric','Qué dibuja',['peak','rms']]],
+  wave:[['waveStyle','Estilo',['fill','outline','bars','top']],['metric','Qué dibuja',['peak','rms']],['dir','Dirección',['right','left','sweep']],['span','Segundos visibles',0.5,10,0.1]],
+  osc:[['oscStyle','Estilo',['line','fill','mirror','dots','bars']],['oscChan','Canales',['mono','lr']],['oscMs','Zoom (ms visibles)',5,500,1],['oscSmooth','Suavizado',0,1,0.01],['oscTrail','Estela',0,0.95,0.01],['lineWidth','Grosor',0.5,8,0.5]],
+  spectrum:[['specStyle','Estilo',['bars','mirror','line','fill']],['specBars','Barras',8,128,1],['range','Frecuencias',['full','bass','lowmid','mid','high']],['scale','Escala',['log','lin']],['gainDb','Sensibilidad (dB)',-24,24,1],['specFall','Caída',0.5,0.98,0.01]],
+  spectrogram:[['sgMap','Colores',['fire','ice','magma','neon','mono','color','duo']],['dir','Dirección',['right','left','sweep']],['span','Segundos visibles',0.5,10,0.1],['range','Frecuencias',['full','bass','lowmid','mid','high']],['bands','Resolución',['64','96','160']],['gainDb','Sensibilidad (dB)',-24,24,1],['sgContrast','Contraste',0.4,2.5,0.05]]
+};
+function buildOpts(){
+  const host=$('opts'); host.innerHTML='';
+  for(const [k,lab,a,b,step] of OPTS[vis.options.mode]){
+    const l=document.createElement('label'); l.textContent=lab; let el;
+    if(Array.isArray(a)){ el=document.createElement('select'); el.innerHTML=a.map(v=>'<option>'+v+'</option>').join(''); el.value=String(vis.options[k]);
+      el.onchange=()=>vis.set({[k]:isNaN(+el.value)?el.value:+el.value}); }
+    else { el=document.createElement('input'); el.type='range'; el.min=a; el.max=b; el.step=step; el.value=vis.options[k]; el.oninput=()=>vis.set({[k]:+el.value}); }
+    l.appendChild(el); host.appendChild(l);
+  }
+}
+$('mode').onchange=e=>{ vis.set({mode:e.target.value}); buildOpts(); };
+for(const k of ['color','color2']) $(k).oninput=e=>vis.set({[k]:e.target.value});
+$('colorMode').onchange=e=>vis.set({colorMode:e.target.value});
+$('glow').oninput=e=>vis.set({glow:+e.target.value});
+buildOpts();
+
+$('file').onchange=async e=>{
+  const f=e.target.files[0]; if(!f) return;
+  const buf=await WaveKit.decodeFile(ctx,f);
+  if(!player) player=await WaveKit.createPlayer(ctx);
+  player.load(buf); an=WaveKit.analyze(buf); vis.setAnalysis(an);
+  $('play').disabled=false;
+  const g=WaveKit.Tempo.guessBpm(buf.duration);
+  $('guess').textContent=g.length?'Por su duración podría ser: '+g.slice(0,3).map(x=>x.bpm+' BPM ('+x.bars+' compases)').join(' · '):'';
+  if(g[0]){ $('bpmFrom').value=g[0].bpm; $('bpmTo').value=g[0].bpm; }
+};
+$('play').onclick=()=>{ if(!player) return; player.playing?player.pause():player.play(); $('play').textContent=player.playing?'Pausar':'Reproducir'; };
+document.querySelectorAll('[data-st]').forEach(b=>b.onclick=()=>{ if(!player) return; const d=+b.dataset.st; player.setSemitones(d?player.semitones+d:0); $('stOut').textContent=(player.semitones>0?'+':'')+player.semitones; });
+function setSpeed(r){ if(!player) return; player.setSpeed(r); $('speed').value=r; $('spOut').textContent='×'+r.toFixed(2); }
+$('speed').oninput=e=>setSpeed(+e.target.value);
+$('keep').onchange=e=>player&&player.setKeepPitch(e.target.checked);
+$('toBpm').onclick=()=>setSpeed(WaveKit.Tempo.speedForBpm(+$('bpmFrom').value,+$('bpmTo').value));
+$('cv').onclick=e=>{ if(player&&vis.options.mode==='overview') player.seek(vis.timeAtX(e.clientX)); };
+
+let last=performance.now();
+function frame(ts){
+  const dt=Math.min(0.1,(ts-last)/1000); last=ts;
+  if(player){ vis.draw(player.position,dt); $('time').textContent=WaveKit.Tempo.fmt(player.loopPosition)+' / '+WaveKit.Tempo.fmt(player.duration); }
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>
