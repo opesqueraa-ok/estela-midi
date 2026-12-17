@@ -2193,7 +2193,16 @@ $('rmRoll').onclick=()=>{ if(exporting) return; if(playing) pause(); freeSlot('r
 $('rmWav').onclick=()=>{ if(exporting) return; if(playing) pause(); freeSlot('wav'); setAudioSource(); refreshUI(); };
 
 /* ---------- Tiempos ---------- */
-const vidDur=()=>F.video?F.video.el.duration||0:(AN?AN.dur:0);
+// Quién manda en la duración: 1) el MIDI (redondeado al compás), 2) el WAV, 3) tu video. El video se repite si es más corto.
+function secAtBeat(md,b){ let s=md.segs[0]; for(const x of md.segs){ if(x.b<=b) s=x; else break; } return s.s+(b-s.b)*60/s.bpm; }
+function midiEnd(){ let e=0; for(const tr of TRK.values()) if(tr.kind==='midi'&&tr.midi&&tr.notes&&tr.notes.length){ const md=tr.midi; let last=0; for(const n of tr.notes) last=Math.max(last,n.t1);
+    const bb=md.num*4/md.den, bt=Math.ceil(beatAt(md,last)/bb-0.02)*bb; e=Math.max(e,secAtBeat(md,bt)+(tr.off||0)); } return e; }
+const videoLen=()=>F.video?F.video.el.duration||0:0;
+const wavLen=()=>F.wav?(AN&&AN.dur)||audioEl.duration||0:0;
+function songSrc(){ return midiEnd()?'midi':wavLen()?'wav':F.video?'video':AN?'audio':''; }
+const vidDur=()=>{ const s=songSrc(); return s==='midi'?midiEnd():s==='wav'?wavLen():s==='audio'?AN.dur:videoLen(); };
+const vLoops=()=>{ const v=videoLen(), s=vidDur(); return v>0&&s>v+0.05; };
+const vt=t=>{ const v=videoLen(); return v>0&&t>=v?t%v:t; };      // tiempo dentro de tu video: se repite de inicio a fin
 function reelRange(){ const d=vidDur(); if(!d) return [0,0]; const a=clamp(start,0,Math.max(0,d-0.1)); return [a,R.len>0?Math.min(d,a+R.len):d]; }
 
 /* ---------- Colores de los generadores: tomados del video o fijos ---------- */
@@ -2325,12 +2334,12 @@ function followAudio(t){
   if(!audioEl.paused&&Math.abs(d)<0.3){ if(Math.abs(d)>0.02){ clockP0=audioEl.currentTime; clockT0=performance.now(); } }
   else if(Math.abs(d)>=0.3) audioEl.currentTime=t;
 }
-function follow(el,want){
-  if(!el||!el.duration) return; const D=el.duration;
+function follow(el,want,wrap){
+  if(!el||!el.duration) return; const D=el.duration; el.loop=!!wrap;
   if(want<0||want>D){ if(!el.paused) el.pause(); return; }
   if(!playing){ if(!el.paused) el.pause(); if(!el.seeking&&Math.abs(el.currentTime-want)>0.03) el.currentTime=want; return; }
   if(el.seeking) return;
-  const d=want-el.currentTime, now=performance.now();
+  let d=want-el.currentTime; if(wrap){ if(d>D/2) d-=D; else if(d<-D/2) d+=D; } const now=performance.now();
   if(Math.abs(d)>1.5&&now-(el._seekAt||0)>1500){ el._seekAt=now; el.currentTime=want; el.playbackRate=1; }
   else el.playbackRate=Math.abs(d)>0.05?clamp(1+d*0.8,0.8,1.2):1;
   if(el.paused&&!el.ended) el.play().catch(()=>{});
@@ -2350,7 +2359,7 @@ function frame(){
   if(!exporting){
     let t=getNow(); const [a,b]=reelRange();
     if(playing&&t>=b){ seekTo(a); t=a; }
-    followAudio(t); if(F.video) follow(F.video.el,t); if(F.roll) follow(F.roll.el,t);
+    followAudio(t); if(F.video) follow(F.video.el,vt(t),true); if(F.roll) follow(F.roll.el,t);
     drawT=t;
     const r=cv.getBoundingClientRect(), W=Math.min(540,Math.round(r.width*Math.min(2,devicePixelRatio||1))), H=Math.round(W*16/9);
     if(W>0&&(cv.width!==W||cv.height!==H)){ cv.width=W; cv.height=H; }
@@ -3300,12 +3309,13 @@ function refreshTracks(){
   for(const tr of TRK.values()){ const used=R.pieces.filter(p=>p.prm&&p.prm.src==='trk:'+tr.id).length, row=document.createElement('div'); row.className='trk';
     row.innerHTML='<b></b><label title="Si la pista empieza antes o después que el video">Mover s<input type="number" step="0.01"></label><button type="button" title="Quitar pista">✕</button><span></span>';
     row.querySelector('b').textContent=(tr.kind==='midi'?'MIDI · ':'WAV · ')+tr.name; row.querySelector('span').textContent=tr.state+(used?' · la usan '+used:'');
-    const ni=row.querySelector('input'); ni.value=tr.off; ni.oninput=()=>{ tr.off=+ni.value||0; };
+    const ni=row.querySelector('input'); ni.value=tr.off; ni.oninput=()=>{ tr.off=+ni.value||0; refreshUI(); };
     row.querySelector('button').onclick=()=>{ TRK.delete(tr.id); refreshTracks(); };
     box.appendChild(row); }
   const p=selP(); if(p) buildPrm(p);
+  if(typeof refreshUI==='function') refreshUI();
 }
-function onAudioReady(){ thumbsFor=null; if(SECS[2].classList.contains('open')) refreshGen(); }
+function onAudioReady(){ thumbsFor=null; refreshUI(); if(SECS[2].classList.contains('open')) refreshGen(); }
 function refreshGen(){
   document.querySelectorAll('#genTabs button').forEach(b=>b.classList.toggle('on',b.dataset.v===genTab));
   $('tplGrid').hidden=genTab!=='tpl'; $('gallery').hidden=genTab!=='add';
@@ -3409,7 +3419,8 @@ function outFps(){ return R.fps||srcFps; }
 function refreshUI(){
   for(const k of ['video','roll','wav']){ const sl=document.querySelector('.slot[data-slot="'+k+'"]'), inf=slotInfo(k); sl.classList.toggle('has',!!inf); sl.querySelector('.info').textContent=inf||SLOT_HINT[k]; }
   $('rmWav').hidden=!F.wav; $('rmRoll').hidden=!F.roll;
-  $('audSrc').textContent=!F.video&&!F.wav?'':F.wav?'Suena el WAV (el audio del video se ignora).':'Suena el audio del video.';
+  { const ss=songSrc(), nm={midi:'el MIDI',wav:'el WAV',video:'tu video',audio:'el audio'}[ss];
+    $('audSrc').textContent=(!F.video&&!F.wav?'':F.wav?'Suena el WAV (el audio del video se ignora).':'Suena el audio del video.')+(ss?' Duración: la marca '+nm+' ('+fmt(vidDur())+').':'')+(vLoops()?' Tu video ('+fmt(videoLen())+') se repite.':'')+(vLoops()&&!F.wav?' Ojo: el audio del video se acaba antes; sube el WAV.':''); }
   const d=vidDur(); $('play').disabled=!(d>0); $('exp').disabled=!F.video||exporting;
   $('seek').max=(d||1).toFixed(2); $('startAt').max=Math.max(0,d-1).toFixed(2); $('startAt').value=start; $('startOut').textContent=fmt(start);
   $('startRow').hidden=!(R.len>0);
@@ -3464,7 +3475,7 @@ async function exportReel(){
         catch(e){ clearTimeout(to); console.log('[reels] roll fast',e); } rsx.abort=true; try{ rsx.close(); }catch(e){} rsx=null; }
       await seekVideo(rel,tt); return rel; }
     let times;
-    if(fsx&&!R.fps){ times=fsx.P.filter(s=>s.pts>=A0-0.0005&&s.pts<B0-0.0005).map(s=>s.pts); }
+    if(fsx&&!R.fps&&!vLoops()){ times=fsx.P.filter(s=>s.pts>=A0-0.0005&&s.pts<B0-0.0005).map(s=>s.pts); }
     if(!times||!times.length){ const n=Math.max(1,Math.round(dur*fpsOut)); times=Array.from({length:n},(_,i)=>A0+i/fpsOut); }
     const target=new Mp4Muxer.ArrayBufferTarget();
     const mcfg={target,video:{codec:'avc',width:W,height:H},fastStart:'in-memory',firstTimestampBehavior:'offset'};
@@ -3494,7 +3505,7 @@ async function exportReel(){
     palT=-9; const t0=performance.now(), nF=times.length, kf=Math.max(1,Math.round(fpsOut*2));
     for(let i=0;i<nF;i++){
       if(cancelExp) throw {cancel:true}; if(err) throw err;
-      const t=times[i], s=await getSrc(t), rs=await getRoll(t);
+      const t=times[i], s=await getSrc(vt(t)), rs=await getRoll(t);
       drawT=t; draw(rx,W,H,{video:s,roll:rs});
       const ts=Math.round((t-A0)*1e6), du=Math.round(((i+1<nF?times[i+1]:B0)-t)*1e6);
       const vf=new VideoFrame(rc,{timestamp:ts,duration:Math.max(1,du)});
