@@ -107,12 +107,20 @@ input[type=color]{width:44px;height:28px;border:1px solid var(--line);border-rad
 #expState{font:12px var(--mono);color:var(--accent-2)}
 #expState:empty,#msg:empty{display:none}
 #msg{color:var(--accent-2);font-size:13px}
+#zoneBar{position:absolute;top:10px;right:12px;display:flex;flex-direction:column;gap:4px;align-items:stretch;background:rgba(10,30,52,0.75);padding:6px;border-radius:10px;font-size:12px;z-index:3}
+#zoneBar span{color:#cfe0f0;font-size:11px;text-align:center}
+#zoneBar button{padding:4px 8px;font-size:12px;border-radius:7px}
+#zoneBar button.on{border-color:var(--accent);color:var(--accent)}
+#zoneMsg{position:absolute;bottom:10px;right:12px;max-width:230px;background:rgba(10,30,52,0.85);color:#ffd2d2;font-size:12px;padding:6px 8px;border-radius:8px;z-index:3}
+#zoneMsg:empty{display:none}
 @media (max-width:820px){ body{display:flex;flex-direction:column;height:auto} #stage{height:70vh} #panel{border-left:0} }
 </style>
 </head>
 <body>
 <div id="timer" title="Tiempo que llevas en este video (clic para reiniciar)">⏱ 0:00</div>
-<div id="stage"><canvas id="cv"></canvas><div id="vidHold" aria-hidden="true"></div></div>
+<div id="stage"><canvas id="cv"></canvas><div id="vidHold" aria-hidden="true"></div>
+  <div id="zoneBar" title="Muestra qué tapa cada red (no sale en el video)"><span>Ver qué tapa:</span><button data-v="">Nada</button><button data-v="yt">YouTube</button><button data-v="tt">TikTok</button><button data-v="igr">IG Reel</button><button data-v="igf">IG Feed</button><button data-v="all">Todas</button></div>
+  <div id="zoneMsg"></div></div>
 <audio id="aud" preload="auto"></audio>
 <div id="transport">
   <button id="play" class="primary" type="button" disabled>Reproducir</button>
@@ -2126,7 +2134,7 @@ const R={style:'noche',bgLight:'#e4e8ec',rollCol:'#2f62d2',template:'clasico',pi
   showGrid:true,push:true,title:'',sub:'',brand:'',len:0,q:1080,fps:0,vidFrame:false};
 const LS='estela-reels-v2';
 try{ const j=JSON.parse(localStorage.getItem(LS)||'null'); if(j) for(const k in R) if(j[k]!==undefined&&(R[k]===null||typeof j[k]===typeof R[k])) R[k]=j[k]; }catch(e){}
-let saveT=0; function persist(){ clearTimeout(saveT); saveT=setTimeout(()=>{ try{ localStorage.setItem(LS,JSON.stringify(R)); }catch(e){} },250); }
+let saveT=0; function persist(){ clearTimeout(saveT); saveT=setTimeout(()=>{ try{ localStorage.setItem(LS,JSON.stringify(R)); }catch(e){} if(typeof refreshZones==='function') refreshZones(); },250); }
 
 /* ---------- Contador de tiempo invertido ---------- */
 let timerStart=performance.now(), lastVideo=0;
@@ -3144,7 +3152,34 @@ function addGen(type){
 }
 
 /* ---------- Editor: cuadrícula (solo en la vista), elegir, mover y estirar desde cualquier lado ---------- */
+/* Zonas que tapa cada red (medidas en tus capturas, en píxeles de 1080×1920). Solo se ven al editar, nunca en el video. */
+const ZONES={
+  yt:{name:'YouTube',col:[255,64,64],z:[[0,0,1080,230,'Botones de arriba'],[0,1530,1080,390,'Canal, título y botones'],[900,1020,180,510,'Me gusta, comentar…']]},
+  tt:{name:'TikTok',col:[40,220,220],z:[[0,0,1080,230,'Búsqueda'],[0,1600,1080,320,'Nombre y descripción'],[900,900,180,700,'Me gusta, comentar…']]},
+  igr:{name:'IG Reel',col:[230,70,200],z:[[0,0,1080,230,'Botones de arriba'],[0,1680,1080,240,'Nombre y descripción'],[0,1400,260,280,'Reposts'],[910,980,170,700,'Me gusta, comentar…']]},
+  igf:{name:'IG Feed',col:[255,170,40],z:[[0,0,1080,40,'Recorte'],[0,1880,1080,40,'Recorte'],[0,40,620,150,'Tu perfil'],[0,1620,290,240,'Ideas y reposts'],[950,1770,110,90,'Sonido']]}
+};
+const SIDE=[[0,0,45,1920],[1035,0,45,1920]];     // en celulares largos se recortan un poco los lados
+function zonesOn(){ return R.zones==='all'?Object.keys(ZONES):R.zones&&ZONES[R.zones]?[R.zones]:[]; }
+function zoneHits(p){ const out=[]; for(const key of zonesOn()) for(const z of ZONES[key].z){ const ix=Math.max(0,Math.min(p.x*GU+p.w*GU,z[0]+z[2])-Math.max(p.x*GU,z[0])), iy=Math.max(0,Math.min(p.y*GU+p.h*GU,z[1]+z[3])-Math.max(p.y*GU,z[1]));
+    if(ix*iy>0.12*p.w*GU*p.h*GU||(ix*iy>0&&GENS[p.type]&&GENS[p.type].text)){ out.push(ZONES[key].name); break; } } return out; }
+function drawZones(c,k){
+  const keys=zonesOn(); if(!keys.length) return; const one=keys.length===1;
+  c.save();
+  for(const key of keys){ const Z=ZONES[key], col=Z.col;
+    for(const z of Z.z){ const x=z[0]*k, y=z[1]*k, w=z[2]*k, h=z[3]*k;
+      c.fillStyle=rgba(col,one?0.32:0.16); c.fillRect(x,y,w,h);
+      c.save(); c.beginPath(); c.rect(x,y,w,h); c.clip(); c.strokeStyle=rgba(col,one?0.55:0.3); c.lineWidth=1.5; c.beginPath();
+      for(let s=-h;s<w;s+=14){ c.moveTo(x+s,y+h); c.lineTo(x+s+h,y); } c.stroke(); c.restore();
+      c.strokeStyle=rgba(col,0.95); c.lineWidth=1.5; c.strokeRect(x+0.5,y+0.5,w-1,h-1);
+      if(one&&w>90&&h>26){ c.font='600 12px system-ui,sans-serif'; c.fillStyle='#fff'; c.shadowColor='rgba(0,0,0,0.8)'; c.shadowBlur=3; c.fillText(z[4],x+6,y+16); c.shadowBlur=0; } } }
+  c.fillStyle='rgba(255,255,255,0.1)'; for(const s of SIDE) c.fillRect(s[0]*k,s[1]*k,s[2]*k,s[3]*k);
+  for(const p of R.pieces){ if(isVidP(p)) continue; const hit=zoneHits(p); if(!hit.length) continue; const r=pRect(p,k);
+    c.strokeStyle='#ff3b3b'; c.lineWidth=2.5; c.setLineDash([8,5]); c.strokeRect(r.x+1,r.y+1,r.w-2,r.h-2); c.setLineDash([]); }
+  c.restore();
+}
 function drawEditor(c,k){
+  drawZones(c,k);
   if(R.showGrid){ c.save(); c.strokeStyle='rgba(255,255,255,0.13)'; c.lineWidth=1; c.beginPath();
     for(let x=0;x<=24;x++){ c.moveTo(Math.round(x*GU*k)+0.5,0); c.lineTo(Math.round(x*GU*k)+0.5,1920*k); }
     for(let y=0;y<=ROWS;y++){ c.moveTo(0,Math.round(y*GU*k)+0.5); c.lineTo(1080*k,Math.round(y*GU*k)+0.5); } c.stroke(); c.restore(); }
@@ -3234,6 +3269,10 @@ SECS.forEach((s2,i)=>{ s2.querySelector('h2').onclick=()=>openSec(s2.classList.c
   b.onclick=()=>openSec(s2.classList.contains('open')?-1:i); $('nav').appendChild(b); });
 openSec(0);
 function seg(id,key,after){ document.querySelectorAll('#'+id+' button').forEach(b=>b.onclick=()=>{ const v=b.dataset.v; R[key]=isNaN(+v)?v:+v; persist(); if(after) after(); refreshUI(); }); }
+document.querySelectorAll('#zoneBar button').forEach(b=>b.onclick=()=>{ R.zones=b.dataset.v; persist(); refreshZones(); });
+function refreshZones(){ document.querySelectorAll('#zoneBar button').forEach(b=>b.classList.toggle('on',b.dataset.v===(R.zones||'')));
+  const bad=R.pieces.filter(p=>!isVidP(p)).map(p=>[p,zoneHits(p)]).filter(x=>x[1].length);
+  $('zoneMsg').textContent=!zonesOn().length?'':bad.length?'Tapado ('+[...new Set(bad.flatMap(x=>x[1]))].join(', ')+'): '+bad.map(x=>x[0].label||GENS[x[0].type].name).join(', ')+'. Línea roja = muévelo.':'Nada importante queda tapado ✓'; }
 seg('bgMode','bgMode'); seg('colMode','colMode',()=>{ palT=-9; }); seg('styleSel','style',()=>{ palT=-9; thumbsFor=null; }); seg('qSel','q'); seg('fpsSel','fps'); seg('lenSel','len');
 const bindVal=(id,key,num,after)=>{ const el=$(id); el.value=R[key]; el.oninput=()=>{ R[key]=num?+el.value:el.value; persist(); if(after) after(); refreshUI(); }; };
 bindVal('bgCol','bgCol'); bindVal('bgDim','bgDim',true); bindVal('color','color',false,()=>{ palT=-9; }); bindVal('color2','color2',false,()=>{ palT=-9; }); bindVal('rollCol','rollCol',false,()=>{ palT=-9; }); bindVal('bgLight','bgLight');
@@ -3480,6 +3519,7 @@ $('exp').onclick=exportReel;
 $('cancel').onclick=()=>{ cancelExp=true; };
 
 refreshSel(); refreshUI(); requestAnimationFrame(frame);
+refreshZones();
 
 </script>
 </body>
