@@ -140,6 +140,8 @@ input[type=color]{width:44px;height:28px;border:1px solid var(--line);border-rad
     <label class="slot" data-slot="wav"><strong>Audio aparte (WAV)</strong><span class="info"></span><input type="file" accept="audio/*,.wav,.mp3,.flac,.aif,.aiff"></label>
     <label class="slot trkSlot" id="trkSlot"><strong>+ Pista de un instrumento (MIDI o WAV)</strong><span class="info">Opcional · para que un generador siga solo ese sonido (ej. hats.wav, drums.mid)</span><input type="file" multiple accept=".mid,.midi,audio/*,.wav,.mp3,.flac,.aif,.aiff"></label>
     <div id="trkList"></div>
+    <div class="row"><label for="bpm" title="Si el piano roll va más rápido o más lento que tu canción, escribe aquí su BPM">BPM de tu canción</label><input type="number" id="bpm" min="40" max="300" step="1" style="width:80px"></div>
+    <p class="hint" id="bpmHint"></p>
     <p class="hint" id="audSrc"></p>
     <p class="hint" id="anaState"></p>
     <div class="btns"><button id="rmRoll" type="button">Quitar grabación</button><button id="rmWav" type="button">Quitar WAV</button><button id="newVid" type="button">Nuevo video</button></div>
@@ -2655,12 +2657,20 @@ async function analyzeData(d,sr,stale){
 let anSeq=0;
 /* ---------- Pistas de instrumentos: un WAV o un MIDI para que un generador siga solo ese sonido ---------- */
 const TRK=new Map(); let trkSeq=0;
+/* BPM que tú escribes: las notas se acomodan a ese tempo (por tiempos del compás, no por segundos del archivo) */
+function bpmTrack(tr){ const m0=tr.midi0; if(!m0) return; const b=+R.bpm||0;
+  if(!b) tr.midi=m0;
+  else { const nt=m0.notes.map(n=>({...n,t0:beatAt(m0,n.t0)*60/b,t1:Math.max(beatAt(m0,n.t1)*60/b,beatAt(m0,n.t0)*60/b+0.03)}));
+    tr.midi={...m0,notes:nt,segs:[{s:0,b:0,bpm:b}]}; }
+  tr.notes=tr.midi.notes; tr.cache=new Map(); }
+function applyBpm(){ for(const tr of TRK.values()) if(tr.kind==='midi') bpmTrack(tr); }
+const fileBpm=()=>{ for(const tr of TRK.values()) if(tr.midi0&&tr.midi0.segs.length) return tr.midi0.segs[0].bpm; return AN&&AN.bpm?AN.bpm:0; };
 function trackAN(A){ A.low=A.mid=A.high=A.rms; A.kick=A.snare=A.hat=A.all; return A; }     // todo sigue a ese instrumento
 async function addTrack(file){
   const id=++trkSeq, isMidi=/\.midi?$/i.test(file.name)||file.type==='audio/midi'||file.type==='audio/x-midi';
   const tr={id,name:file.name.replace(/\.[^.]+$/,''),kind:isMidi?'midi':'wav',off:0,state:'Leyendo…',cache:new Map()}; TRK.set(id,tr); refreshTracks();
   try{
-    if(isMidi){ tr.midi=parseMidi(new Uint8Array(await file.arrayBuffer())); tr.notes=tr.midi.notes; if(!tr.notes.length) throw new Error('sin notas');
+    if(isMidi){ tr.midi0=parseMidi(new Uint8Array(await file.arrayBuffer())); if(!tr.midi0.notes.length) throw new Error('sin notas'); bpmTrack(tr);
       const cnt=new Map(); for(const n of tr.notes) cnt.set(n.p,(cnt.get(n.p)||0)+1); tr.pitches=[...cnt].sort((a,b)=>a[0]-b[0]);
       tr.state=tr.notes.length+' notas · '+tr.pitches.length+' distintas'; }
     else { const buf=await new OfflineAudioContext(1,1,44100).decodeAudioData(await file.arrayBuffer()), ch=buf.numberOfChannels, d=new Float32Array(buf.length);
@@ -2934,7 +2944,7 @@ const GENS={
           if(st) c.lineTo(x,y); else { c.moveTo(x,y); st=true; } } c.stroke(); }
       c.restore(); }},
   secuenciador:{name:'Secuenciador',desc:'Los 16 pasos del compás',
-    draw(c,r,t,k,P,g){ if(!AN||!AN.bpm) return; const beat=60/AN.bpm, bar=beat*4, st=beat/4, b0=AN.beat0+Math.floor((t-AN.beat0)/bar)*bar, cur=Math.floor((t-b0)/st);
+    draw(c,r,t,k,P,g){ const BPM=+R.bpm||(AN&&AN.bpm); if(!AN||!BPM) return; const M0=midiNow(), bz=R.bpm&&M0?M0.off:AN.beat0, beat=60/BPM, bar=beat*4, st=beat/4, b0=bz+Math.floor((t-bz)/bar)*bar, cur=Math.floor((t-b0)/st);
       const cx=r.x+r.w/2, cy=r.y+r.h/2, R0=Math.min(r.w,r.h)*0.47, rings=[['kick',0.5,P.b],['snare',0.72,P.a],['hat',0.93,P.a]];
       c.save();
       for(const [name,rr,col] of rings){ const on=new Float32Array(16), prev=new Uint8Array(16);
@@ -2942,7 +2952,7 @@ const GENS={
         for(let s=0;s<16;s++){ const a0=-Math.PI/2+s/16*6.283+0.03, a1=a0+6.283/16-0.06, ra=R0*rr;
           const lit=s<=cur?on[s]:(prev[s]?0.12:0); c.strokeStyle=lit?rgba(col,Math.min(1,0.25+lit*g)):rgba(P.a,0.1); c.lineWidth=R0*0.15*SZ(); c.beginPath(); c.arc(cx,cy,ra,a0,a1); c.stroke(); } }
       const ap=-Math.PI/2+((t-b0)/bar)*6.283; c.strokeStyle=rgba(P.b,0.9); c.lineWidth=2*k; c.beginPath(); c.moveTo(cx+Math.cos(ap)*R0*0.38,cy+Math.sin(ap)*R0*0.38); c.lineTo(cx+Math.cos(ap)*R0*1.02,cy+Math.sin(ap)*R0*1.02); c.stroke();
-      c.fillStyle=rgba(P.text,0.9); c.textAlign='center'; c.textBaseline='middle'; c.font='600 '+Math.round(R0*0.17)+'px '+MONO; c.fillText(Math.round(AN.bpm),cx,cy-R0*0.04);
+      c.fillStyle=rgba(P.text,0.9); c.textAlign='center'; c.textBaseline='middle'; c.font='600 '+Math.round(R0*0.17)+'px '+MONO; c.fillText(Math.round(BPM),cx,cy-R0*0.04);
       c.font='500 '+Math.round(R0*0.08)+'px '+MONO; c.fillStyle=rgba(P.text,0.6); c.fillText('BPM',cx,cy+R0*0.13); c.restore(); }},
   medidores:{name:'Medidores',desc:'Vúmetros con pico',
     draw(c,r,t,k,P,g){ const rows=[['low','GRA'],['mid','MED'],['high','AGU'],['rms','VOL']], seg=QN(20), cw=r.w/rows.length;
@@ -2992,7 +3002,7 @@ const GENS={
       const px=X(bNow); c.fillStyle=rgba(ink,0.9); c.fillRect(px-1*k,r.y,2*k,r.h);
       c.strokeStyle=rgba(ink,0.25); c.lineWidth=1*k; c.strokeRect(gx,gy,gw,gh); c.restore(); }},
   datos:{name:'Datos del MIDI',desc:'Compás, tempo, parte y notas que suenan', text:true,
-    draw(c,r,t,k,P){ const M=midiNow(); let bar='—', tempo=AN&&AN.bpm?Math.round(AN.bpm)+' BPM':'—', part='—', snd='—';
+    draw(c,r,t,k,P){ const M=midiNow(); let bar='—', tempo=R.bpm?(+R.bpm)+' BPM':AN&&AN.bpm?Math.round(AN.bpm)+' BPM':'—', part='—', snd='—';
       if(M){ const tt=t-M.off, md=M.midi, num=md.num||4, b=beatAt(md,tt); if(b>=0){ bar=(Math.floor(b/num)+1)+'.'+(Math.floor(b%num)+1); }
         tempo=Math.round(bpmAt(md,tt)*10)/10+' BPM'; part=md.names.length?md.names.slice(0,2).join(' · '):M.name;
         const s=[...new Set(M.notes.filter(n=>tt>=n.t0&&tt<n.t1).sort((a,b2)=>a.p-b2.p).map(n=>noteName(n.p)))]; snd=s.length?s.slice(0,4).join(' '):'·'; }
@@ -3286,6 +3296,8 @@ function refreshZones(){ document.querySelectorAll('#zoneBar button').forEach(b=
 seg('bgMode','bgMode'); seg('colMode','colMode',()=>{ palT=-9; }); seg('styleSel','style',()=>{ palT=-9; thumbsFor=null; }); seg('qSel','q'); seg('fpsSel','fps'); seg('lenSel','len');
 const bindVal=(id,key,num,after)=>{ const el=$(id); el.value=R[key]; el.oninput=()=>{ R[key]=num?+el.value:el.value; persist(); if(after) after(); refreshUI(); }; };
 bindVal('bgCol','bgCol'); bindVal('bgDim','bgDim',true); bindVal('color','color',false,()=>{ palT=-9; }); bindVal('color2','color2',false,()=>{ palT=-9; }); bindVal('rollCol','rollCol',false,()=>{ palT=-9; }); bindVal('bgLight','bgLight');
+R.bpm=0;      // cada canción tiene su BPM: no se guarda de una sesión a otra
+{ const el=$('bpm'); el.value=''; el.oninput=()=>{ const v=+el.value; R.bpm=v>=40&&v<=300?v:0; persist(); applyBpm(); refreshTracks(); }; }
 bindVal('title','title'); bindVal('sub','sub'); bindVal('brand','brand');
 const chip=(id,get,set)=>{ const b=$(id); const upd=()=>b.classList.toggle('on',!!get()); b.onclick=()=>{ set(!get()); persist(); upd(); }; upd(); return upd; };
 chip('showGrid',()=>R.showGrid,v=>R.showGrid=v); chip('push',()=>R.push,v=>R.push=v);
@@ -3419,6 +3431,7 @@ function buildPrm(p){
 function outFps(){ return R.fps||srcFps; }
 function refreshUI(){
   for(const k of ['video','roll','wav']){ const sl=document.querySelector('.slot[data-slot="'+k+'"]'), inf=slotInfo(k); sl.classList.toggle('has',!!inf); sl.querySelector('.info').textContent=inf||SLOT_HINT[k]; }
+  { const fb=fileBpm(); $('bpm').placeholder=fb?String(Math.round(fb*10)/10):'ej. 114'; $('bpmHint').textContent=R.bpm?'Usando '+R.bpm+' BPM. Borra el número para volver al del MIDI.':fb?'Vacío = '+(Math.round(fb*10)/10)+' BPM (lo que dice el MIDI'+(TRK.size?'':' o el audio')+'). Si va desfasado, escribe el BPM real.':''; }
   $('rmWav').hidden=!F.wav; $('rmRoll').hidden=!F.roll;
   { const ss=songSrc(), nm={roll:'la grabación del piano roll',midi:'el MIDI',wav:'el WAV',video:'tu video',audio:'el audio'}[ss];
     $('audSrc').textContent=(!F.video&&!F.wav&&!F.roll?'':F.wav?'Suena el WAV.':F.roll&&!F.roll.noAudio?'Suena el audio de la grabación del piano roll.':'Suena el audio de tu video.')+(ss?' Duración: la marca '+nm+' ('+fmt(vidDur())+').':'')+(vLoops()?' Tu video ('+fmt(videoLen())+') se repite.':'')+(vLoops()&&!F.wav&&!F.roll?' Ojo: el audio de tu video se acaba antes; sube el WAV.':''); }
