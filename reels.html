@@ -113,6 +113,10 @@ input[type=color]{width:44px;height:28px;border:1px solid var(--line);border-rad
 #zoneBar button.on{border-color:var(--accent);color:var(--accent)}
 #zoneMsg{position:absolute;bottom:10px;right:12px;max-width:230px;background:rgba(10,30,52,0.85);color:#ffd2d2;font-size:12px;padding:6px 8px;border-radius:8px;z-index:3}
 #zoneMsg:empty{display:none}
+#swapBar{display:flex;align-items:center;gap:8px;padding:8px 10px;border:1px solid var(--accent);border-radius:10px;margin-bottom:8px;font-size:13px}
+#swapBar span{flex:1}
+#swapBar[hidden]{display:none}
+.gen.cur{border-color:var(--accent)}
 @media (max-width:820px){ body{display:flex;flex-direction:column;height:auto} #stage{height:70vh} #panel{border-left:0} }
 </style>
 </head>
@@ -159,7 +163,7 @@ input[type=color]{width:44px;height:28px;border:1px solid var(--line);border-rad
         <div class="row"><label for="vZoom">Zoom</label><input type="range" id="vZoom" min="1" max="3" step="0.05"></div></div></div>
       <div id="prmBox"></div>
       <div class="acts" id="genTools">
-        <button id="pFront" type="button" title="Poner encima de las demás">↑ Al frente</button><button id="pBack" type="button" title="Poner debajo de las demás">↓ Atrás</button><button id="pRemove" type="button" title="Quitar esta pieza">✕ Quitar</button>
+        <button id="pFront" type="button" title="Poner encima de las demás">↑ Al frente</button><button id="pBack" type="button" title="Poner debajo de las demás">↓ Atrás</button><button id="pRemove" type="button" title="Quitar esta pieza">✕ Quitar</button><button id="pSwap" type="button" title="Poner otro generador en este mismo lugar">⇄ Reemplazar</button>
         <button id="pCopy" type="button" title="Poner estos ajustes en todos los generadores">⧉ Copiar a todos</button><button id="pReset" type="button" title="Volver a los ajustes de fábrica">↺ Reiniciar</button></div>
     </div>
     <div class="foot"><button type="button" class="chip" id="showGrid" title="La cuadrícula no sale en el video">Cuadrícula</button><button type="button" class="chip" id="push" title="Al mover una pieza, las que choca se hacen chicas">Aplastar</button><button type="button" class="chip" id="allFrames" title="Mostrar u ocultar todos los bordes">Bordes</button></div>
@@ -169,6 +173,7 @@ input[type=color]{width:44px;height:28px;border:1px solid var(--line);border-rad
     <div class="tabs" id="genTabs"><button type="button" data-v="tpl">Plantillas</button><button type="button" data-v="add">Agregar uno</button></div>
     <p class="hint" id="genHint"></p>
     <div id="tplGrid"></div>
+    <div id="swapBar" hidden><span></span><button type="button" id="swapDone" class="primary">Listo</button></div>
     <div id="gallery"></div>
   </div></div>
 
@@ -3236,7 +3241,8 @@ const snapshot=()=>new Map(R.pieces.map(o=>[o.id,{x:o.x,y:o.y,w:o.w,h:o.h}]));
 cv.addEventListener('pointerdown',e=>{
   if(exporting) return; const q=cvPoint(e), h=hitPiece(q);
   const was=sel; sel=h?h.p.id:null; if(sel!==was) refreshSel();
-  if(h&&!SECS[1].classList.contains('open')) openSec(1);
+  if(h&&typeof swapId!=='undefined'&&swapId!=null&&SECS[2].classList.contains('open')){ if(!isVidP(h.p)){ swapId=h.p.id; refreshGen(); } }      // en modo reemplazar: tocar otro generador lo elige para reemplazar
+  else if(h&&!SECS[1].classList.contains('open')) openSec(1);
   if(h){ const p=h.p; bdrag={p,edges:h.edges,qx:q.x,qy:q.y,x:p.x,y:p.y,w:p.w,h:p.h,orig:snapshot()}; cv.setPointerCapture(e.pointerId); }
 });
 cv.addEventListener('pointermove',e=>{
@@ -3308,7 +3314,7 @@ $('startAt').oninput=e=>{ start=+e.target.value; pos=start; if(playing){ pause()
 let genTab='tpl';
 document.querySelectorAll('#genTabs button').forEach(b=>b.onclick=()=>{ genTab=b.dataset.v; refreshGen(); });
 { const box=$('gallery'); for(const k in GENS){ const G=GENS[k], b=document.createElement('button'); b.type='button'; b.className='gen'; b.innerHTML='<b>'+G.name+'</b><span>'+G.desc+'</span>';
-    b.onclick=()=>{ addGen(k); say(G.name+' agregado. Arrástralo a donde quieras.'); }; box.appendChild(b); } }
+    b.dataset.v=k; b.onclick=()=>{ if(swapId!=null&&swapTo(k)) return; addGen(k); say(G.name+' agregado. Arrástralo a donde quieras.'); }; box.appendChild(b); } }
 { const box=$('tplGrid'); for(const k in TEMPLATES){ const b=document.createElement('button'); b.type='button'; b.className='tpl'; b.dataset.v=k; const c2=document.createElement('canvas'); c2.width=180; c2.height=320;
     b.appendChild(c2); b.appendChild(document.createTextNode(TPL_INFO[k])); b.onclick=()=>{ applyTemplate(k); refreshGen(); refreshUI(); say('Plantilla '+TPL_INFO[k]+' puesta. Cámbiala como quieras.'); }; box.appendChild(b); } }
 let thumbsFor=null;
@@ -3329,10 +3335,22 @@ function refreshTracks(){
   if(typeof refreshUI==='function') refreshUI();
 }
 function onAudioReady(){ thumbsFor=null; refreshUI(); if(SECS[2].classList.contains('open')) refreshGen(); }
+/* Reemplazar: el generador nuevo ocupa el mismo lugar y tamaño; puedes probar varios seguidos */
+let swapId=null;
+function swapTo(k){ const p=R.pieces.find(x=>x.id===swapId); if(!p||isVidP(p)){ swapId=null; refreshGen(); return false; }
+  const G=GENS[k], old=GENS[p.type], m=(p.label||'').match(/^(\d+)\s+/);
+  if(!p.label||p.label.toUpperCase()===(old&&old.name||'').toUpperCase()||m) p.label=(m?m[1]+' ':'')+G.name.toUpperCase();
+  p.type=k; if(G.text){ p.frame=false; p.showLabel=false; }
+  sel=p.id; persist(); refreshGen(); say('Ahora es '+G.name+'. Toca otro para seguir probando, o Listo.'); return true; }
+$('pSwap').onclick=()=>{ const p=selP(); if(!p||isVidP(p)) return; swapId=p.id; genTab='add'; openSec(2); };
+$('swapDone').onclick=()=>{ swapId=null; refreshGen(); openSec(1); refreshSel(); };
 function refreshGen(){
+  const sp=swapId!=null&&R.pieces.find(x=>x.id===swapId); if(!sp) swapId=null;
+  $('swapBar').hidden=!sp||genTab!=='add'; if(sp) $('swapBar').querySelector('span').textContent='Reemplazando: '+GENS[sp.type].name+'. Toca el que quieras poner en su lugar.';
+  document.querySelectorAll('#gallery .gen').forEach(b=>b.classList.toggle('cur',!!sp&&b.dataset.v===sp.type));
   document.querySelectorAll('#genTabs button').forEach(b=>b.classList.toggle('on',b.dataset.v===genTab));
   $('tplGrid').hidden=genTab!=='tpl'; $('gallery').hidden=genTab!=='add';
-  $('genHint').textContent=genTab==='tpl'?'Elige una distribución. Cambia el acomodo que tenías.':'Toca uno para ponerlo arriba o abajo del video.';
+  $('genHint').textContent=genTab==='tpl'?'Elige una distribución. Cambia el acomodo que tenías.':swapId!=null?'Toca otro generador en la vista para reemplazar ese.':'Toca uno para ponerlo arriba o abajo del video.';
   document.querySelectorAll('.tpl').forEach(b=>b.classList.toggle('on',b.dataset.v===R.template));
   const key=(AN?AN.dur:0)+'|'+R.colMode+R.color+R.color2+R.rollCol+R.bgLight+TRK.size;
   if(genTab==='tpl'&&thumbsFor!==key){ thumbsFor=key; if(R.colMode!=='video') updatePalette(null,0,true); document.querySelectorAll('.tpl').forEach(b=>{ try{ drawThumb(b.querySelector('canvas'),b.dataset.v); }catch(e){ console.log('[reels] thumb',e); } }); }
@@ -3346,7 +3364,7 @@ function refreshSel(){
   $('selName').textContent=p.type==='roll'?'Grabación del piano roll':isV?'Tu video':G.name; refreshVid(p); $('vidTools').hidden=!isV; $('genTools').hidden=isV;
   $('pFrame').classList.toggle('on',!!p.frame); $('pLabelOn').classList.toggle('on',!!p.showLabel); $('pLabel').value=p.label||'';
   const noL=(isV&&R.style!=='claro')||(G&&G.text); $('pLabelOn').hidden=noL; $('pLabel').hidden=noL||!p.showLabel;
-  $('pCopy').hidden=isV||(G&&G.text);
+  $('pCopy').hidden=isV||(G&&G.text); $('pSwap').hidden=isV;
   buildPrm(p);
 }
 $('pFrame').onclick=()=>{ const p=selP(); if(p){ p.frame=!p.frame; persist(); refreshSel(); } };
