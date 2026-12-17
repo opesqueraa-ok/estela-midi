@@ -135,8 +135,8 @@ input[type=color]{width:44px;height:28px;border:1px solid var(--line);border-rad
   <div id="msg"></div>
 
   <div class="sec open" data-short="Video"><h2><b>1</b> Tu video</h2><div class="body">
-    <label class="slot" data-slot="video"><strong>Video editado</strong><span class="info"></span><input type="file" accept="video/*,.mp4,.mov,.webm,.mkv,.m4v"></label>
     <label class="slot" data-slot="roll"><strong>Grabación del piano roll</strong><span class="info"></span><input type="file" accept="video/*,.mp4,.mov,.webm,.mkv"></label>
+    <label class="slot" data-slot="video"><strong>Video de entretenimiento</strong><span class="info"></span><input type="file" accept="video/*,.mp4,.mov,.webm,.mkv,.m4v"></label>
     <label class="slot" data-slot="wav"><strong>Audio aparte (WAV)</strong><span class="info"></span><input type="file" accept="audio/*,.wav,.mp3,.flac,.aif,.aiff"></label>
     <label class="slot trkSlot" id="trkSlot"><strong>+ Pista de un instrumento (MIDI o WAV)</strong><span class="info">Opcional · para que un generador siga solo ese sonido (ej. hats.wav, drums.mid)</span><input type="file" multiple accept=".mid,.midi,audio/*,.wav,.mp3,.flac,.aif,.aiff"></label>
     <div id="trkList"></div>
@@ -2155,7 +2155,7 @@ function makeVideo(file){
   });
 }
 function freeSlot(k){ const s=F[k]; if(!s) return; if(s.el){ s.el.pause(); s.el.removeAttribute('src'); s.el.load(); s.el.remove(); } if(s.fsP) s.fsP.then(x=>x&&x.close()); URL.revokeObjectURL(s.url); F[k]=null; }
-function audioSource(){ return F.wav?F.wav:F.video; }
+function audioSource(){ return F.wav||(F.roll&&!F.roll.noAudio?F.roll:null)||F.video; }      // suena: el WAV, si no la grabación del piano roll, si no tu video
 async function setAudioSource(){
   const s=audioSource(); audioEl.pause();
   if(!s){ audioEl.removeAttribute('src'); audioEl.load(); AN=null; $('anaState').textContent=''; return; }
@@ -2167,17 +2167,16 @@ async function setFile(k,file){
   try{
     if(k==='wav'){ F.wav={file,url:URL.createObjectURL(file)}; }
     else if(k==='roll'){ const v=await makeVideo(file); F.roll=v; v.fsP=FrameSource.open(file).catch(()=>null); v.fsP.then(x=>{ if(F.roll===v) v.fs=x; else if(x) x.close(); });
-      useRollVideo(true); palT=-9; refreshUI(); return; }
+      useRollVideo(true); palT=-9; }
     else { const v=await makeVideo(file); F.video=v; v.fsP=FrameSource.open(file).catch(()=>null);
       v.fsP.then(x=>{ if(F.video===v){ v.fs=x; if(x){ const S=x.P, n=S.length; if(n>2){ const f=(n-1)/(S[n-1].pts-S[0].pts); srcFps=snapFps(f); refreshUI(); } } } else if(x) x.close(); });
       fitVideoPiece(); }
   }catch(e){ say(k==='wav'?'Ese audio no se pudo abrir. Prueba con WAV.':'Ese video no se pudo abrir. Usa MP4 (H.264), MOV o WebM.'); refreshUI(); return; }
-  if(k==='roll') return;
   start=0; pos=0; await setAudioSource(); refreshUI();
 }
 function snapFps(f){ for(const [s,v] of [[23.976,24000/1001],[24,24],[25,25],[29.97,30000/1001],[30,30],[48,48],[50,50],[59.94,60000/1001],[60,60]]) if(Math.abs(f-s)<0.08) return v; return Math.round(f*100)/100; }
 function slotInfo(k){ const s=F[k]; if(!s) return null; const d=k!=='wav'?s.el.duration:(audioEl.src&&F.wav?audioEl.duration:0); return s.file.name+(d?' · '+fmt(d):''); }
-const SLOT_HINT={roll:'Opcional · si no la subes, el piano roll se dibuja con tu MIDI',video:'Ya cortado y sincronizado, con o sin audio',wav:'Opcional · si lo subes, suena en lugar del audio del video'};
+const SLOT_HINT={roll:'Opcional · si la subes, ella marca la duración; si no, el piano roll se dibuja con tu MIDI',video:'Se repite de inicio a fin hasta que acabe la canción',wav:'Opcional · si lo subes, es lo que suena'};
 document.querySelectorAll('.slot[data-slot]').forEach(sl=>{
   const k=sl.dataset.slot, inp=sl.querySelector('input');
   inp.onchange=()=>{ if(inp.files[0]) setFile(k,inp.files[0]); inp.value=''; };
@@ -2189,7 +2188,7 @@ addEventListener('dragover',e=>e.preventDefault());
 addEventListener('drop',e=>{ if(e.target.closest('.slot')) return; e.preventDefault();
   for(const f of e.dataTransfer.files){ if(/\.midi?$/i.test(f.name)){ addTrack(f); continue; } if(/^audio\//.test(f.type)||/\.(wav|mp3|flac|aiff?)$/i.test(f.name)) setFile('wav',f); else if(/^video\//.test(f.type)||/\.(mp4|mov|webm|mkv|m4v)$/i.test(f.name)) setFile('video',f); } });
 $('newVid').onclick=()=>{ if(exporting) return; if(playing) pause(); for(const k in F) freeSlot(k); setAudioSource(); start=0; pos=0; resetTimer(); refreshUI(); };
-$('rmRoll').onclick=()=>{ if(exporting) return; if(playing) pause(); freeSlot('roll'); useRollVideo(false); palT=-9; refreshUI(); };
+$('rmRoll').onclick=()=>{ if(exporting) return; if(playing) pause(); freeSlot('roll'); useRollVideo(false); palT=-9; setAudioSource(); refreshUI(); };
 $('rmWav').onclick=()=>{ if(exporting) return; if(playing) pause(); freeSlot('wav'); setAudioSource(); refreshUI(); };
 
 /* ---------- Tiempos ---------- */
@@ -2199,8 +2198,9 @@ function midiEnd(){ let e=0; for(const tr of TRK.values()) if(tr.kind==='midi'&&
     const bb=md.num*4/md.den, bt=Math.ceil(beatAt(md,last)/bb-0.02)*bb; e=Math.max(e,secAtBeat(md,bt)+(tr.off||0)); } return e; }
 const videoLen=()=>F.video?F.video.el.duration||0:0;
 const wavLen=()=>F.wav?(AN&&AN.dur)||audioEl.duration||0:0;
-function songSrc(){ return midiEnd()?'midi':wavLen()?'wav':F.video?'video':AN?'audio':''; }
-const vidDur=()=>{ const s=songSrc(); return s==='midi'?midiEnd():s==='wav'?wavLen():s==='audio'?AN.dur:videoLen(); };
+const rollLen=()=>F.roll?F.roll.el.duration||0:0;
+function songSrc(){ return rollLen()?'roll':midiEnd()?'midi':wavLen()?'wav':F.video?'video':AN?'audio':''; }
+const vidDur=()=>{ const s=songSrc(); return s==='roll'?rollLen():s==='midi'?midiEnd():s==='wav'?wavLen():s==='audio'?AN.dur:videoLen(); };
 const vLoops=()=>{ const v=videoLen(), s=vidDur(); return v>0&&s>v+0.05; };
 const vt=t=>{ const v=videoLen(); return v>0&&t>=v?t%v:t; };      // tiempo dentro de tu video: se repite de inicio a fin
 function reelRange(){ const d=vidDur(); if(!d) return [0,0]; const a=clamp(start,0,Math.max(0,d-0.1)); return [a,R.len>0?Math.min(d,a+R.len):d]; }
@@ -2367,7 +2367,7 @@ function frame(){
     if(document.activeElement!==$('seek')) $('seek').value=t;
     $('time').textContent=fmt(t)+' / '+fmt(vidDur());
     if(++diagN%15===0){ const st=(n,el)=>!el?'':n+(el.error?' ✕':el.seeking?' …':el.paused?' ⏸':' ▶')+' '+(el.currentTime||0).toFixed(1);
-      $('diag').textContent=[st('Video',F.video&&F.video.el),audioSource()?st(F.wav?'WAV':'Audio',audioEl)+(audioErr?' ✕ '+audioErr:''):''].filter(Boolean).join(' · '); }
+      $('diag').textContent=[st('Video',F.video&&F.video.el),audioSource()?st(F.wav?'WAV':audioSource()===F.roll?'Audio del piano roll':'Audio',audioEl)+(audioErr?' ✕ '+audioErr:''):''].filter(Boolean).join(' · '); }
   }
   requestAnimationFrame(frame);
 }
@@ -2612,7 +2612,8 @@ async function analyzeAudio(file){
     AN=A;
     if(tok===ANtok&&typeof onAudioReady==='function') onAudioReady();
     if(tok===ANtok) $('anaState').textContent='Audio listo: '+AN.kick.length+' golpes graves, '+AN.snare.length+' de caja, '+AN.hat.length+' de hats.';
-  }catch(e){ console.log('[reels] audio',e); if(tok===ANtok) $('anaState').textContent=F.wav?'No pude leer el WAV: los generadores se quedarán quietos.':'Tu video no trae audio que yo pueda leer: sube el WAV aparte para que los generadores se muevan.'; }
+  }catch(e){ console.log('[reels] audio',e); if(tok===ANtok&&!F.wav&&F.roll&&file===F.roll.file&&!F.roll.noAudio){ F.roll.noAudio=true; setAudioSource(); refreshUI(); return; }
+    if(tok===ANtok) $('anaState').textContent=F.wav?'No pude leer el WAV: los generadores se quedarán quietos.':'Tu video no trae audio que yo pueda leer: sube el WAV aparte para que los generadores se muevan.'; }
 }
 async function analyzeData(d,sr,stale){
     const L=d.length;
@@ -3419,8 +3420,8 @@ function outFps(){ return R.fps||srcFps; }
 function refreshUI(){
   for(const k of ['video','roll','wav']){ const sl=document.querySelector('.slot[data-slot="'+k+'"]'), inf=slotInfo(k); sl.classList.toggle('has',!!inf); sl.querySelector('.info').textContent=inf||SLOT_HINT[k]; }
   $('rmWav').hidden=!F.wav; $('rmRoll').hidden=!F.roll;
-  { const ss=songSrc(), nm={midi:'el MIDI',wav:'el WAV',video:'tu video',audio:'el audio'}[ss];
-    $('audSrc').textContent=(!F.video&&!F.wav?'':F.wav?'Suena el WAV (el audio del video se ignora).':'Suena el audio del video.')+(ss?' Duración: la marca '+nm+' ('+fmt(vidDur())+').':'')+(vLoops()?' Tu video ('+fmt(videoLen())+') se repite.':'')+(vLoops()&&!F.wav?' Ojo: el audio del video se acaba antes; sube el WAV.':''); }
+  { const ss=songSrc(), nm={roll:'la grabación del piano roll',midi:'el MIDI',wav:'el WAV',video:'tu video',audio:'el audio'}[ss];
+    $('audSrc').textContent=(!F.video&&!F.wav&&!F.roll?'':F.wav?'Suena el WAV.':F.roll&&!F.roll.noAudio?'Suena el audio de la grabación del piano roll.':'Suena el audio de tu video.')+(ss?' Duración: la marca '+nm+' ('+fmt(vidDur())+').':'')+(vLoops()?' Tu video ('+fmt(videoLen())+') se repite.':'')+(vLoops()&&!F.wav&&!F.roll?' Ojo: el audio de tu video se acaba antes; sube el WAV.':''); }
   const d=vidDur(); $('play').disabled=!(d>0); $('exp').disabled=!F.video||exporting;
   $('seek').max=(d||1).toFixed(2); $('startAt').max=Math.max(0,d-1).toFixed(2); $('startAt').value=start; $('startOut').textContent=fmt(start);
   $('startRow').hidden=!(R.len>0);
