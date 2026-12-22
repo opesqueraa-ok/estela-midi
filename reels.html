@@ -148,7 +148,7 @@ input[type=color]{width:44px;height:28px;border:1px solid var(--line);border-rad
   <div class="sec open" data-short="Video"><h2><b>1</b> Tu video</h2><div class="body">
     <div class="seg" id="orientSel"><button data-v="v">Reel (vertical 9:16)</button><button data-v="h">YouTube (horizontal 16:9)</button></div>
     <label class="slot" data-slot="roll"><strong>Grabación del piano roll</strong><span class="info"></span><input type="file" accept="video/*,.mp4,.mov,.webm,.mkv"></label>
-    <label class="slot" data-slot="video"><strong>Video de entretenimiento</strong><span class="info"></span><input type="file" accept="video/*,.mp4,.mov,.webm,.mkv,.m4v"></label>
+    <label class="slot" data-slot="video"><strong>Video de entretenimiento</strong><span class="info"></span><input type="file" accept="video/*,image/gif,.mp4,.mov,.webm,.mkv,.m4v,.gif"></label>
     <label class="slot" data-slot="wav"><strong>Audio aparte (WAV)</strong><span class="info"></span><input type="file" accept="audio/*,.wav,.mp3,.flac,.aif,.aiff"></label>
     <label class="slot trkSlot" id="trkSlot"><strong>+ Pista de un instrumento (MIDI o WAV)</strong><span class="info">Opcional · para que un generador siga solo ese sonido (ej. hats.wav, drums.mid)</span><input type="file" multiple accept=".mid,.midi,audio/*,.wav,.mp3,.flac,.aif,.aiff"></label>
     <div id="trkList"></div>
@@ -2176,9 +2176,34 @@ async function setAudioSource(){
   if(!s){ audioEl.removeAttribute('src'); audioEl.load(); AN=null; $('anaState').textContent=''; return; }
   audioEl.src=s.url; analyzeAudio(s.file);
 }
+/* GIF → MP4: se convierte una vez al subirlo (cuadro por cuadro, con sus tiempos), y después funciona igual que un video */
+const isGif=f=>/\.gif$/i.test(f.name)||f.type==='image/gif';
+async function gifToMp4(file){
+  if(!window.ImageDecoder||!window.VideoEncoder||!window.Mp4Muxer) throw new Error('sin ImageDecoder');
+  const dec=new ImageDecoder({data:await file.arrayBuffer(),type:'image/gif'}); await dec.tracks.ready; await dec.completed;
+  const n=dec.tracks.selectedTrack.frameCount; let first=(await dec.decode({frameIndex:0})).image;
+  let w=first.displayWidth, h=first.displayHeight; const s=Math.min(1,1920/Math.max(w,h)); w=Math.max(2,Math.round(w*s/2)*2); h=Math.max(2,Math.round(h*s/2)*2);
+  const cv=new OffscreenCanvas(w,h), c=cv.getContext('2d'); let cfg=null;
+  for(const codec of ['avc1.640028','avc1.640033','avc1.4D0033','avc1.420033']){ const t={codec,width:w,height:h,bitrate:Math.min(20e6,Math.max(4e6,w*h*12)),framerate:30};
+    try{ if((await VideoEncoder.isConfigSupported(t)).supported){ cfg=t; break; } }catch(e){} }
+  if(!cfg) throw new Error('sin H.264');
+  const target=new Mp4Muxer.ArrayBufferTarget(), mux=new Mp4Muxer.Muxer({target,video:{codec:'avc',width:w,height:h},fastStart:'in-memory'}); let err=null;
+  const enc=new VideoEncoder({output:(ch,meta)=>mux.addVideoChunk(ch,meta),error:e=>err=e}); enc.configure(cfg);
+  let ts=0, q=0; const FD=1e6/30;
+  for(let i=0;i<n;i++){ const img=i?(await dec.decode({frameIndex:i})).image:first; let du=img.duration||0; if(du<20000) du=100000;   // GIF con 0 ms = 0.1 s, como en el navegador
+    c.fillStyle='#000'; c.fillRect(0,0,w,h); c.drawImage(img,0,0,w,h); img.close();
+    ts+=du; for(;q*FD<ts-1;q++){ const vf=new VideoFrame(cv,{timestamp:Math.round(q*FD),duration:Math.round(FD)}); enc.encode(vf,{keyFrame:q%30===0}); vf.close(); }   // a 30 cuadros por segundo: cada cuadro del GIF dura lo que debe
+    if(enc.encodeQueueSize>8) await new Promise(r=>setTimeout(r,0));
+    if(i%10===0) say('Convirtiendo el GIF a video… '+Math.round(i/n*100)+'%');
+    if(err) throw err; }
+  await enc.flush(); enc.close(); dec.close(); mux.finalize(); if(err) throw err;
+  return new File([target.buffer],file.name.replace(/\.gif$/i,'')+'.mp4',{type:'video/mp4'});
+}
 async function setFile(k,file){
   if(exporting){ say('Espera a que termine la exportación.'); return; }
-  if(playing) pause(); freeSlot(k);
+  if(playing) pause();
+  if(k!=='wav'&&isGif(file)){ try{ file=await gifToMp4(file); say('GIF listo: se repite igual que un video.'); }catch(e){ console.log('[reels] gif',e); say('Ese GIF no se pudo convertir. Usa Chrome o Edge actualizados.'); return; } }
+  freeSlot(k);
   try{
     if(k==='wav'){ F.wav={file,url:URL.createObjectURL(file)}; }
     else if(k==='roll'){ const v=await makeVideo(file); F.roll=v; v.fsP=FrameSource.open(file).catch(()=>null); v.fsP.then(x=>{ if(F.roll===v) v.fs=x; else if(x) x.close(); });
@@ -2186,7 +2211,7 @@ async function setFile(k,file){
     else { const v=await makeVideo(file); F.video=v; v.fsP=FrameSource.open(file).catch(()=>null);
       v.fsP.then(x=>{ if(F.video===v){ v.fs=x; if(x){ const S=x.P, n=S.length; if(n>2){ const f=(n-1)/(S[n-1].pts-S[0].pts); srcFps=snapFps(f); refreshUI(); } } } else if(x) x.close(); });
       fitVideoPiece(); }
-  }catch(e){ say(k==='wav'?'Ese audio no se pudo abrir. Prueba con WAV.':'Ese video no se pudo abrir. Usa MP4 (H.264), MOV o WebM.'); refreshUI(); return; }
+  }catch(e){ say(k==='wav'?'Ese audio no se pudo abrir. Prueba con WAV.':'Ese video no se pudo abrir. Usa MP4 (H.264), MOV, WebM o GIF.'); refreshUI(); return; }
   start=0; pos=0; await setAudioSource(); refreshUI();
 }
 function snapFps(f){ for(const [s,v] of [[23.976,24000/1001],[24,24],[25,25],[29.97,30000/1001],[30,30],[48,48],[50,50],[59.94,60000/1001],[60,60]]) if(Math.abs(f-s)<0.08) return v; return Math.round(f*100)/100; }
@@ -2201,7 +2226,7 @@ document.querySelectorAll('.slot[data-slot]').forEach(sl=>{
 });
 addEventListener('dragover',e=>e.preventDefault());
 addEventListener('drop',e=>{ if(e.target.closest('.slot')) return; e.preventDefault();
-  for(const f of e.dataTransfer.files){ if(/\.midi?$/i.test(f.name)){ addTrack(f); continue; } if(/^audio\//.test(f.type)||/\.(wav|mp3|flac|aiff?)$/i.test(f.name)) setFile('wav',f); else if(/^video\//.test(f.type)||/\.(mp4|mov|webm|mkv|m4v)$/i.test(f.name)) setFile('video',f); } });
+  for(const f of e.dataTransfer.files){ if(/\.midi?$/i.test(f.name)){ addTrack(f); continue; } if(/^audio\//.test(f.type)||/\.(wav|mp3|flac|aiff?)$/i.test(f.name)) setFile('wav',f); else if(/^video\//.test(f.type)||f.type==="image/gif"||/\.(mp4|mov|webm|mkv|m4v|gif)$/i.test(f.name)) setFile('video',f); } });
 $('newVid').onclick=()=>{ if(exporting) return; if(playing) pause(); for(const k in F) freeSlot(k); setAudioSource(); start=0; pos=0; resetTimer(); refreshUI(); };
 $('rmRoll').onclick=()=>{ if(exporting) return; if(playing) pause(); freeSlot('roll'); useRollVideo(false); palT=-9; setAudioSource(); refreshUI(); };
 $('rmWav').onclick=()=>{ if(exporting) return; if(playing) pause(); freeSlot('wav'); setAudioSource(); refreshUI(); };
