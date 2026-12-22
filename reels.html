@@ -108,6 +108,7 @@ input[type=color]{width:44px;height:28px;border:1px solid var(--line);border-rad
 #prmBox summary{cursor:pointer;font-size:12px;text-transform:uppercase;letter-spacing:.08em;color:var(--accent-2)}
 #prmBox select{background:var(--raise);color:var(--text);border:1px solid var(--line);border-radius:7px;padding:5px 6px;font:inherit;grid-column:1 / -1;width:100%}
 .presets{display:grid;grid-template-columns:1fr 1fr 1fr;gap:4px}
+.presets button.on{background:var(--raise);border-color:var(--accent);color:var(--accent)}
 .row label small{color:var(--muted);opacity:.8;font-size:11px}
 .presets button{padding:6px 4px;font-size:12px}
 #expState{font:12px var(--mono);color:var(--accent-2)}
@@ -2274,7 +2275,8 @@ function draw(c,W,H,srcs){
   drawBg(c,W,H,src);
   for(const p of R.pieces){
     const r=pRect(p,k);
-    const lab=p.showLabel&&p.label?p.label.toUpperCase():'';
+    let lab=p.showLabel&&p.label?p.label.toUpperCase():'';
+    if(lab&&p.type==='pianoroll'&&p.prm&&+p.prm.inst&&p.autoLab!==false){ const m=lab.match(/^(\d+)\s/); lab=(m?m[1]+' ':'')+instName(+p.prm.inst).toUpperCase(); }   // la etiqueta dice el nombre de tu MIDI
     if(isVidP(p)){ const vl=light&&lab&&p.frame, vr=vl?{x:r.x,y:r.y+34*k,w:r.w,h:Math.max(2,r.h-34*k)}:r;
       drawVideo(c,vr,p.type==='roll'?srcs.roll:src,p); if(p.frame) drawFrame(c,p,r,k); if(vl) drawLab(c,lab,r,k); continue; }
     const G=GENS[p.type]; if(!G) continue;
@@ -2744,9 +2746,16 @@ function rrect(c,x,y,w,h,r){ r=Math.min(r,w/2,h/2); c.beginPath(); c.moveTo(x+r,
 function msgBox(c,r,k,P,txt){ c.save(); c.fillStyle=rgba(P.text,0.06); c.fillRect(r.x,r.y,r.w,r.h); c.fillStyle=rgba(P.text,0.6); c.font='500 '+Math.round(18*k)+'px '+MONO; c.textAlign='center'; c.textBaseline='middle'; c.fillText(txt,r.x+r.w/2,r.y+r.h/2); c.restore(); }
 const LIGHT=()=>R.style==='claro';
 /* El MIDI que usa la pieza: el de su pista, o el primer MIDI que subiste */
+/* Hasta 2 instrumentos: MIDI 1 y MIDI 2 en el orden en que los subes */
+const midis=()=>[...TRK.values()].filter(tr=>tr.kind==='midi'&&tr.midi&&!tr.bad);
+const instName=n=>{ const tr=midis()[n-1]; return tr?String(tr.name).replace(/\.(mid|midi)$/i,''):'MIDI '+n; };
+function hueShift(rgb,deg){ const [r,g,b]=rgb.map(v=>v/255), mx=Math.max(r,g,b), mn=Math.min(r,g,b), l=(mx+mn)/2, dd=mx-mn; let h=0, s=0;
+  if(dd){ s=dd/(1-Math.abs(2*l-1)); h=mx===r?((g-b)/dd)%6:mx===g?(b-r)/dd+2:(r-g)/dd+4; h*=60; }
+  h=(h+deg+360)%360; const C=(1-Math.abs(2*l-1))*s, X=C*(1-Math.abs((h/60)%2-1)), m=l-C/2, [a,bb,cc]=h<60?[C,X,0]:h<120?[X,C,0]:h<180?[0,C,X]:h<240?[0,X,C]:h<300?[X,0,C]:[C,0,X];
+  return [a,bb,cc].map(v=>Math.round((v+m)*255)); }
 function midiNow(){
   if(AN&&AN.notes) return {notes:AN.notes,all:AN.allNotes||AN.notes,midi:AN.midi,name:AN.trName,off:0};       // la pieza ya sigue su pista (el tiempo ya viene movido)
-  for(const tr of TRK.values()) if(tr.kind==='midi'&&tr.midi) return {notes:tr.notes,all:tr.notes,midi:tr.midi,name:tr.name,off:tr.off};
+  const ms=midis(), n=CP&&+CP.inst||1, tr=ms[n-1]; if(tr) return {notes:tr.notes,all:tr.notes,midi:tr.midi,name:tr.name,off:tr.off};
   return null;
 }
 const FN=1024;
@@ -2991,7 +3000,8 @@ const GENS={
         for(let y=0;y<rows;y++){ const fromB=rows-1-y, f=clamp(lvl-fromB,0,1), wav=0.2*(0.5+0.5*Math.sin(x*0.7+y*0.5-MT(t)*3)), rad=cell*0.48*SZ()*Math.max(f,wav+0.25*ek);
           if(rad<0.6) continue; c.fillStyle=rgba(f>0.5&&fromB>rows*0.7?P.b:P.a,0.25+0.75*f); c.beginPath(); c.arc(r.x+(x+0.5)*cell,r.y+r.h-(fromB+0.5)*r.h/rows,rad,0,7); c.fill(); } } }},
   pianoroll:{name:'Piano roll',desc:'Tus notas del MIDI, como en FL',
-    draw(c,r,t,k,P,g){ const M=midiNow(); if(!M){ msgBox(c,r,k,P,'Sube el MIDI en 1 Tu video'); return; } t-=M.off;
+    draw(c,r,t,k,P,g){ const M=midiNow(); if(!M){ msgBox(c,r,k,P,(CP&&+CP.inst===2)?'Sube el 2º MIDI en 1 Tu video':'Sube el MIDI en 1 Tu video'); return; } t-=M.off;
+      if(CP&&+CP.inst===2&&(!CP.color||CP.color==='auto')) P={...P,b:hueShift(P.b,-38)};      // el 2º instrumento: el mismo tono de color, corrido
       const notes=M.notes, md=M.midi, num=md.num||4; let pmin=127, pmax=0; for(const n of M.all) { pmin=Math.min(pmin,n.p); pmax=Math.max(pmax,n.p); }
       if(pmax-pmin<12){ const m=(pmin+pmax)/2; pmin=Math.floor(m-6); pmax=Math.ceil(m+6); } pmin-=2; pmax+=2;
       const kw=Math.max(44*k,r.w*0.09), hh=Math.max(22*k,r.h*0.045), gx=r.x+kw, gw=r.w-kw, gy=r.y+hh, gh=r.h-hh, rows=pmax-pmin+1, rh=gh/rows;
@@ -3017,7 +3027,9 @@ const GENS={
     draw(c,r,t,k,P){ const M=midiNow(); let bar='—', tempo=R.bpm?(+R.bpm)+' BPM':AN&&AN.bpm?Math.round(AN.bpm)+' BPM':'—', part='—', snd='—';
       if(M){ const tt=t-M.off, md=M.midi, num=md.num||4, b=beatAt(md,tt); if(b>=0){ bar=(Math.floor(b/num)+1)+'.'+(Math.floor(b%num)+1); }
         tempo=Math.round(bpmAt(md,tt)*10)/10+' BPM'; part=md.names.length?md.names.slice(0,2).join(' · '):M.name;
-        const s=[...new Set(M.notes.filter(n=>tt>=n.t0&&tt<n.t1).sort((a,b2)=>a.p-b2.p).map(n=>noteName(n.p)))]; snd=s.length?s.slice(0,4).join(' '):'·'; }
+        const on=tr2=>[...new Set(tr2.notes.filter(n=>t-(tr2.off||0)>=n.t0&&t-(tr2.off||0)<n.t1).sort((a,b2)=>a.p-b2.p).map(n=>noteName(n.p)))];
+        const ms=midis(); if(ms.length>1&&!(AN&&AN.notes)&&!(CP&&+CP.inst)){ part=instName(1)+' · '+instName(2); const a1=on(ms[0]).slice(0,3), a2=on(ms[1]).slice(0,2); snd=(a1.join(' ')||'·')+' | '+(a2.join(' ')||'·'); }
+        else { const s=[...new Set(M.notes.filter(n=>tt>=n.t0&&tt<n.t1).sort((a,b2)=>a.p-b2.p).map(n=>noteName(n.p)))]; snd=s.length?s.slice(0,4).join(' '):'·'; } }
       const cols=[['COMPÁS',bar,0.16],['TEMPO',tempo,0.22],['PARTE',part,0.3],['SUENA',snd,0.32]], fs=Math.min(r.h*0.36,26*k), ls=Math.min(r.h*0.2,12*k);
       c.save(); c.textBaseline='alphabetic'; let x=r.x;
       for(const [lab,val,w] of cols){ c.font='500 '+Math.round(ls)+'px '+MONO; c.letterSpacing=Math.round(1.5*k)+'px'; c.fillStyle=rgba(P.text,0.55); c.fillText(lab,x,r.y+ls*1.1);
@@ -3070,6 +3082,8 @@ function vidPiece(){ const a=vidAsp(); let w=COLS, h=w*a; if(h>ROWS){ h=ROWS; w=
 const PK={attack:0,release:0.12,thr:0.08,punch:1.5};
 // piano roll: la grabación si la subiste, si no se dibuja con el MIDI
 const rollP=(o)=>F.roll?Object.assign({type:'roll',fit:'cover',frame:true,showLabel:true},o):Object.assign({type:'pianoroll'},o);
+const roll2=(o)=>Object.assign({type:'pianoroll',prm:{inst:2}},o);                          // 2º instrumento: siempre se dibuja con su MIDI
+const roll1=(o)=>{ const p=rollP(o); if(p.type==='pianoroll') p.prm={inst:1}; return p; };
 const vidCover=(o)=>Object.assign({type:'video',fit:'cover',panX:0.5,panY:0.5,frame:true,showLabel:false},o);
 const NF={frame:false,showLabel:false};
 const TPL_V={
@@ -3152,6 +3166,22 @@ const TPL_V={
     {type:'niveles',x:6.8,y:37.4,w:7.4,h:2.4,...NF},
     {type:'tiempo',x:6.8,y:40.2,w:16.2,h:1.8,...NF},
     {type:'anillo',x:15,y:37.4,w:8,h:2.6,...NF}],
+  duo:()=>[
+    roll1({x:1,y:1,w:22,h:10.6,label:'01 ROLL'}),
+    roll2({x:1,y:12,w:22,h:10.6,label:'02 ROLL'}),
+    {type:'datos',x:1,y:23,w:22,h:2.2,...NF},
+    vidCover({x:1,y:25.8,w:14,h:14,label:'03 VIDEO'}),
+    {type:'onda',x:15.6,y:25.8,w:7.4,h:4.4,label:'04 WAVEFORM'},
+    {type:'barras',x:15.6,y:30.6,w:7.4,h:4.4,label:'05 SPECTRUM'},
+    {type:'niveles',x:15.6,y:35.6,w:7.4,h:4.2,...NF},
+    {type:'tiempo',x:1,y:40.4,w:22,h:1.8,...NF}],
+  duo2:()=>[
+    vidCover({x:1,y:1,w:22,h:13,label:'01 VIDEO'}),
+    roll1({x:1,y:14.6,w:22,h:10.4,label:'02 ROLL'}),
+    roll2({x:1,y:25.4,w:22,h:10.4,label:'03 ROLL'}),
+    {type:'datos',x:1,y:36.2,w:22,h:2.2,...NF},
+    {type:'onda',x:1,y:38.6,w:22,h:1.6,...NF},
+    {type:'tiempo',x:1,y:40.6,w:22,h:1.6,...NF}],
   minimo:()=>[ vidPiece(),
     {type:'titulo',x:1,y:4,w:22,h:5,frame:false,showLabel:false},
     {type:'onda',x:2,y:31,w:20,h:3,frame:false,showLabel:false},
@@ -3181,6 +3211,15 @@ const TPL_H={
     {type:'niveles',x:21,y:18.4,w:6,h:3.8,...NF},
     {type:'sismografo',x:27.8,y:17.2,w:13.87,h:5,label:'07 BANDAS'},
     {type:'tiempo',x:1,y:22.5,w:40.67,h:1.2,...NF}],
+  duoh:()=>[
+    roll1({x:1,y:1,w:26,h:9.2,label:'01 ROLL'}),
+    roll2({x:1,y:10.6,w:26,h:9.2,label:'02 ROLL'}),
+    {type:'datos',x:1,y:20.2,w:26,h:2,...NF},
+    vidCover({x:27.8,y:1,w:13.87,h:7.8,label:'03 VIDEO'}),
+    {type:'onda',x:27.8,y:9.2,w:13.87,h:3.6,label:'04 WAVEFORM'},
+    {type:'barras',x:27.8,y:13.2,w:13.87,h:3.6,label:'05 SPECTRUM'},
+    {type:'niveles',x:27.8,y:17.2,w:13.87,h:3,...NF},
+    {type:'tiempo',x:1,y:22.5,w:40.67,h:1.2,...NF}],
   estudioh:()=>[
     {type:'titulo',x:1,y:0.5,w:26,h:2.4,...NF},
     vidCover({x:1,y:3.2,w:26,h:14.6,frame:false}),
@@ -3191,8 +3230,8 @@ const TPL_H={
     {type:'tiempo',x:1,y:21.7,w:40.67,h:1.5,...NF}]
 };
 const TPLS=()=>HZ()?TPL_H:TPL_V;
-const TPL_STYLE={rollh:'claro',rollo:'claro',rollo2:'claro',rollo3:'claro',rack:'claro'};
-const TPL_INFO={panorama:'Panorámico',cine:'Cine',rollh:'Piano roll',estudioh:'Estudio',rollo:'Piano roll',rollo2:'Roll + video',rollo3:'Video + roll',rack:'Rack',clasico:'Clásico',estudio:'Estudio',picos:'Picos',limpio:'Limpio',bosque:'Bosque',cosmos:'Cosmos',senal:'Señal',espejo:'Espejo',denso:'Lleno',minimo:'Mínimo'};
+const TPL_STYLE={duo:'claro',duo2:'claro',duoh:'claro',rollh:'claro',rollo:'claro',rollo2:'claro',rollo3:'claro',rack:'claro'};
+const TPL_INFO={duo:'2 instrumentos',duo2:'Video + 2 instr.',duoh:'2 instrumentos',panorama:'Panorámico',cine:'Cine',rollh:'Piano roll',estudioh:'Estudio',rollo:'Piano roll',rollo2:'Roll + video',rollo3:'Video + roll',rack:'Rack',clasico:'Clásico',estudio:'Estudio',picos:'Picos',limpio:'Limpio',bosque:'Bosque',cosmos:'Cosmos',senal:'Señal',espejo:'Espejo',denso:'Lleno',minimo:'Mínimo'};
 const GEN_SIZE={pianoroll:[22,12],datos:[22,2.2],osciloscopio:[11,4],barras:[11,4],niveles:[8,3],titulo:[22,4],tiempo:[22,2],onda:[22,4],golpes:[14,6],espectro:[14,6],medidores:[7,8],secuenciador:[9,9],glifos:[22,4],cuentas:[22,6],escaner:[22,10],lluvia:[22,10],raices:[22,10]};
 let pieceSeq=1, sel=null, bdrag=null;
 function mkPiece(o){ return Object.assign({id:pieceSeq++,frame:true,showLabel:true,label:'',gain:1},o); }
@@ -3208,7 +3247,7 @@ function setOrient(o){                              // cambia entre reel y horiz
   if(o==='h') R.zones=''; palT=-9; persist(); }
 const pieceOf=t=>R.pieces.find(p=>p.type===t);
 function useRollVideo(on){                         // con grabación: el piano roll dibujado pasa a ser tu video del piano roll, y al revés
-  for(const p of R.pieces){ if(on&&p.type==='pianoroll'){ p.type='roll'; p.fit='cover'; } else if(!on&&p.type==='roll') p.type='pianoroll'; }
+  for(const p of R.pieces){ if(on&&p.type==='pianoroll'&&!(p.prm&&+p.prm.inst===2)){ p.type='roll'; p.fit='cover'; } else if(!on&&p.type==='roll') p.type='pianoroll'; }
   if(on&&!pieceOf('roll')) say('Grabación lista. Pon una plantilla de piano roll (3 → Plantillas) para verla.');
   persist(); if(typeof refreshSel==='function') refreshSel(); }
 function pRect(p,k){ return {x:p.x*GU*k, y:p.y*GU*k, w:p.w*GU*k, h:p.h*GU*k}; }
@@ -3466,6 +3505,11 @@ function buildPrm(p){
   const box=$('prmBox'); box.innerHTML=''; if(isVidP(p)) return;
   const G=GENS[p.type], q=Object.assign({},DEF_PRM,p.prm||{}); q.gain=p.gain||1;
   const set=(key,v)=>{ if(key==='gain') p.gain=v; else { p.prm=p.prm||{}; p.prm[key]=v; } persist(); };
+  if(p.type==='pianoroll'||p.type==='datos'){ const pr=document.createElement('div'); pr.className='presets'; pr.title='Qué MIDI muestra';      // instrumento: MIDI 1 o MIDI 2
+    const cur=String(q.src).startsWith('trk:')?'':String(+q.inst||(p.type==='datos'?0:1)), opts=[['1',instName(1)],['2',instName(2)]]; if(p.type==='datos') opts.unshift(['0','Los 2']);
+    for(const [v,lab] of opts){ const b=document.createElement('button'); b.type='button'; b.textContent=lab; b.classList.toggle('on',cur===v);
+      b.onclick=()=>{ p.prm=p.prm||{}; p.prm.inst=+v; p.prm.src='auto'; persist(); buildPrm(p); }; pr.appendChild(b); }
+    box.appendChild(pr); }
   if(!G.text){ const pr=document.createElement('div'); pr.className='presets';
     for(const [k2,lab,tip] of [['picos','Picos','Sube de golpe y baja rápido'],['suave','Suave','Se mueve con calma'],['normal','Normal','Como viene']]){ const b=document.createElement('button'); b.type='button'; b.textContent=lab; b.title=tip; b.onclick=()=>{ p.prm=Object.assign({},p.prm||{},PRESETS[k2]); persist(); buildPrm(p); }; pr.appendChild(b); }
     box.appendChild(pr); }
