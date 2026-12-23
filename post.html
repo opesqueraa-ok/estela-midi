@@ -96,6 +96,7 @@ details summary{cursor:pointer;font-weight:600}
         <label class="slot" id="addMedia">+ Agregar fotos o videos a este cuadro<input type="file" multiple accept="image/*,video/*,.gif,.mp4,.mov,.webm"></label>
         <div class="items" id="items"></div>
         <div class="row"><label>Encaje</label><div class="seg" id="fitSel"><button type="button" data-v="cover">Llenar (recortar)</button><button type="button" data-v="contain">Completo</button></div></div>
+        <div class="acts"><button type="button" id="pRot">↻ Girar 90°</button><button type="button" id="pFlip">⇋ Espejo</button></div>
         <div id="panBox">
           <div class="row"><label>Zoom <small id="zoomOut"></small></label><input type="range" id="zoom" min="1" max="3" step="0.01"></div>
           <div class="row"><label>← Encuadre →</label><input type="range" id="panX" min="0" max="1" step="0.01"></div>
@@ -2375,14 +2376,14 @@ function itemAt(p,t){                                   // qué foto o video se 
 }
 
 /* ---------- Audio (WAV o MP3) ---------- */
-const audioEl=new Audio(); let AUD=null;
+const audioEl=new Audio(); audioEl.loop=true; let AUD=null;     // el audio se repite
 async function setAudio(file){ AUD={file,url:URL.createObjectURL(file),name:file.name}; audioEl.src=AUD.url;
   await new Promise(r=>{ audioEl.onloadedmetadata=r; audioEl.onerror=r; setTimeout(r,8000); }); AUD.dur=audioEl.duration||0; audioEl.volume=Math.min(1,S.vol); refresh(); }
 function totalDur(){ if(S.dur) return S.dur; if(AUD&&AUD.dur) return AUD.dur; let m=0; for(const p of S.pieces) m=Math.max(m,seqLen(p)); return Math.max(m,5); }
 
 /* ---------- Cuadros ---------- */
 let pSeq=1;
-const mk=o=>Object.assign({id:pSeq++,x:1,y:1,w:10,h:10,shape:'round',rad:0.12,fit:'cover',panX:0.5,panY:0.5,zoom:1,fish:0,shadow:0.45,expo:0,contr:1,sat:1,items:[]},o);
+const mk=o=>Object.assign({id:pSeq++,x:1,y:1,w:10,h:10,shape:'round',rad:0.12,fit:'cover',panX:0.5,panY:0.5,zoom:1,rot:0,flip:false,fish:0,shadow:0.45,expo:0,contr:1,sat:1,items:[]},o);
 /* Plantillas: medidas en píxeles de esta medida (W×H); se pasan a la cuadrícula */
 const px=(x,y,w,h,o)=>({x:x/U,y:y/U,w:w/U,h:h/U,...o});
 const TPL={
@@ -2427,7 +2428,14 @@ function sizeCanvas(){ VIEW=Math.min(1,1080/Math.max(W,H)*1.15); cv.width=Math.r
 sizeCanvas();
 const rectOf=(p,k)=>({x:p.x*U*k,y:p.y*U*k,w:p.w*U*k,h:p.h*U*k});
 const filt=p=>{ const f=[]; if(p.expo) f.push('brightness('+(1+p.expo).toFixed(3)+')'); if(p.contr!==1) f.push('contrast('+p.contr+')'); if(p.sat!==1) f.push('saturate('+p.sat+')'); return f.join(' ')||'none'; };
+const ROTC=new Map();
+function rotSrc(p,src){ const rot=((p.rot||0)%360+360)%360; if(!rot&&!p.flip) return src;
+  const sw=src.displayWidth||src.videoWidth||src.naturalWidth||src.width, sh=src.displayHeight||src.videoHeight||src.naturalHeight||src.height; if(!sw||!sh) return src;
+  const side=rot===90||rot===270, w=side?sh:sw, h=side?sw:sh; let c=ROTC.get(p.id); if(!c){ c=document.createElement('canvas'); ROTC.set(p.id,c); }
+  if(c.width!==w||c.height!==h){ c.width=w; c.height=h; } const x=c.getContext('2d'); x.setTransform(1,0,0,1,0,0); x.clearRect(0,0,w,h);
+  x.translate(w/2,h/2); x.rotate(rot*Math.PI/180); if(p.flip) x.scale(-1,1); x.drawImage(src,-sw/2,-sh/2,sw,sh); return c; }
 function drawPiece(c,p,k,src,editing){
+  if(src) src=rotSrc(p,src);
   const r=rectOf(p,k), rad=p.shape==='rect'?0:p.rad*Math.min(r.w,r.h);
   if(!src){ c.save(); shapePath(c,p.shape==='circle'?sqr(r):r,p.shape,rad); c.fillStyle='rgba(28,36,48,0.1)'; c.fill();
     if(editing){ c.setLineDash([8*k*3,6*k*3]); c.lineWidth=3*k*2; c.strokeStyle='rgba(28,36,48,0.35)'; c.stroke(); c.setLineDash([]); c.fillStyle='rgba(28,36,48,0.55)'; c.font='600 '+Math.round(Math.min(r.w,r.h)*0.07)+'px system-ui'; c.textAlign='center'; c.textBaseline='middle'; if(!swapFrom) c.fillText(touchTol>10?'+ Toca para agregar':'+ Suelta fotos o videos',r.x+r.w/2,r.y+r.h/2); }
@@ -2453,7 +2461,7 @@ function render(c,k,t,srcFor,editing){
 
 /* ---------- Reproducir (vista previa) ---------- */
 let playing=false, pos=0, clockAt=0, clockPos=0;
-const nowT=()=>{ if(!playing) return pos; if(AUD&&!audioEl.paused&&audioEl.currentTime<totalDur()) return audioEl.currentTime; return clockPos+(performance.now()-clockAt)/1000; };
+const nowT=()=>{ if(!playing) return pos; if(AUD&&!audioEl.paused&&audioEl.currentTime<totalDur()&&!(S.dur>AUD.dur)) return audioEl.currentTime; return clockPos+(performance.now()-clockAt)/1000; };
 function play(){ if(pos>=totalDur()-0.05) pos=0;
   for(const m of MEDIA.values()) if(m.kind==='vid'&&!m.unlocked){ const v=m.el; v.muted=false; v.play().then(()=>{ v.pause(); m.unlocked=true; }).catch(()=>{}); }   // Safari solo deja sonar un video si empezó con un toque
   playing=true; clockAt=performance.now(); clockPos=pos; if(AUD){ audioEl.currentTime=pos; audioEl.play().catch(()=>{}); } $('play').textContent='❚❚ Pausa'; }
@@ -2470,7 +2478,7 @@ function syncVideos(t){                                 // cada video va en su t
     else { if(!v.paused) v.pause(); if(Math.abs(v.currentTime-a.lt)>0.04) v.currentTime=a.lt; } }
 }
 function loop(){
-  if(!exporting){ let t=nowT(); const D=totalDur(); if(playing&&t>=D){ pos=0; clockPos=0; clockAt=performance.now(); if(AUD){ audioEl.currentTime=0; } t=0; }
+  if(!exporting){ let t=nowT(); const D=totalDur(); if(playing&&t>=D){ pos=0; clockPos=0; clockAt=performance.now(); if(AUD){ audioEl.currentTime=0; audioEl.play().catch(()=>{}); } t=0; }
     if(!playing) t=pos; syncVideos(t);
     render(cx,VIEW,t,(p,a)=>a.m.el,true); $('tm').textContent=fmt(t)+' / '+fmt(D); }
   requestAnimationFrame(loop);
@@ -2487,7 +2495,7 @@ function hit(q){ const s=S.pieces.find(x=>x.id===sel), tol=touchTol/q.px;
   for(let i=S.pieces.length-1;i>=0;i--){ const p=S.pieces[i]; if(q.x>=p.x&&q.x<=p.x+p.w&&q.y>=p.y&&q.y<=p.y+p.h) return {p,e:''}; } return null; }
 const snap=v=>Math.round(v*4)/4;
 let swapFrom=null;                                      // cambiar de lugar: la foto (con su encuadre) pasa a otro cuadro; si ese tenía foto, se intercambian
-const PHOTO_KEYS=['items','fit','panX','panY','zoom','expo','contr','sat'];
+const PHOTO_KEYS=['items','fit','panX','panY','zoom','rot','flip','expo','contr','sat'];
 function startSwap(){ const p=selP(); if(!p||!p.items.length) return; swapFrom=p.id; $('pSwap').classList.add('on'); say('Toca el cuadro a donde la quieres mover. Toca la misma para cancelar.'); }
 function endSwap(){ swapFrom=null; $('pSwap').classList.remove('on'); }
 cv.addEventListener('pointerdown',e=>{ if(exporting) return;
@@ -2615,8 +2623,11 @@ const repIn=Object.assign(document.createElement('input'),{type:'file',accept:'i
 function replaceItem(p,i){ repTo={p,i}; repIn.value=''; repIn.click(); }
 repIn.onchange=async()=>{ const f=repIn.files[0]; if(!f||!repTo) return; const {p,i}=repTo; repTo=null; say('Cargando '+f.name+'…'); const m=await addMedia(f); if(!m) return;
   const it=p.items[i]; if(it) it.m=m.id; else p.items.push(newItem(m)); persist(); refresh(); say('Reemplazada. Se quedaron sus ajustes.'); };
+$('pRot').onclick=()=>{ const p=selP(); if(!p) return; p.rot=((p.rot||0)+90)%360; persist(); refreshPiece(); };
+$('pFlip').onclick=()=>{ const p=selP(); if(!p) return; p.flip=!p.flip; persist(); refreshPiece(); };
 function refreshPiece(){ const p=selP(); $('pieceTools').hidden=!p; $('quick').hidden=$('pSwap').hidden=!p||!p.items.length; $('noSel').hidden=!!p; $('pDup').disabled=$('pFront').disabled=$('pDel').disabled=!p; shapeSeg(); fitSeg(); if(!p) return;
   for(const [k,f] of SL){ $(k).value=p[k]; if(f) $(k+'Out').textContent=f(p[k]); }
+  $('pRot').textContent='↻ Girar 90°'+(p.rot?' ('+p.rot+'°)':''); $('pFlip').classList.toggle('on',!!p.flip);
   $('radRow').hidden=p.shape!=='round'; $('panBox').hidden=p.fit!=='cover'; buildItems(p); }
 // 4 audio
 $('audioSlot').querySelector('input').onchange=async e=>{ const f=e.target.files[0]; if(f){ await setAudio(f); say('Audio listo.'); } e.target.value=''; };
@@ -2639,8 +2650,9 @@ function seekVideo(el,t){ return new Promise(res=>{ if(Math.abs(el.currentTime-t
 function saveBlob(name,blob){ const a=document.createElement('a'); a.href=URL.createObjectURL(blob); a.download=name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(()=>URL.revokeObjectURL(a.href),60000); }
 const IOS=/iPhone|iPad|iPod/.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
 function offerSave(name,blob){ const f=new File([blob],name,{type:blob.type});
-  if(navigator.canShare&&navigator.canShare({files:[f]})){ const b=$('saveBtn'); b.hidden=false; b.onclick=()=>{ navigator.share({files:[f]}).catch(()=>{}); }; say('Listo. Toca "Guardar en Fotos / Compartir".'); }
-  else saveBlob(name,blob); }
+  const b=$('saveBtn'); b.hidden=false;
+  if(IOS&&navigator.canShare&&navigator.canShare({files:[f]})){ b.textContent='⬆ Guardar en Fotos / Compartir'; b.onclick=()=>{ navigator.share({files:[f]}).catch(()=>{}); }; say('Listo. Toca "Guardar en Fotos / Compartir".'); }
+  else { saveBlob(name,blob); b.textContent='⬇ Descargar otra vez'; b.onclick=()=>saveBlob(name,blob); say('Listo: se guardó en tu carpeta Descargas como '+name); } }
 const outName=ext=>{ const f=[...MEDIA.values()][0]; const base=(AUD?AUD.name:f?f.name:'post').replace(/\.[^.]+$/,'').replace(/[^\w\- ]+/g,'').trim().slice(0,50)||'post'; return base+'_'+S.fmt.replace(':','x')+ext; };
 $('cancel').onclick=()=>{ cancelExp=true; };
 $('exp').onclick=async()=>{ if(exporting) return; if(S.kind==='png') return exportPng(); return exportMp4(); };
@@ -2668,7 +2680,7 @@ async function exportMp4(){
     const dec=async f=>{ if(!cache.has(f)) cache.set(f,await oac.decodeAudioData(await f.arrayBuffer()).catch(()=>null)); return cache.get(f); };
     const revs=new Map(), revBuf=b=>{ if(!revs.has(b)){ const r=oac.createBuffer(b.numberOfChannels,b.length,b.sampleRate); for(let c=0;c<b.numberOfChannels;c++){ const a=b.getChannelData(c).slice().reverse(); r.copyToChannel(a,c); } revs.set(b,r); } return revs.get(b); };
     const gain=oac.createGain(); gain.gain.value=S.vol; gain.connect(oac.destination);
-    if(AUD){ const b=await dec(AUD.file); if(b){ const s=oac.createBufferSource(); s.buffer=b; s.connect(gain); s.start(0); any=true; } }
+    if(AUD){ const b=await dec(AUD.file); if(b){ for(let at=0;at<D&&b.duration>0.05;at+=b.duration){ const s=oac.createBufferSource(); s.buffer=b; s.connect(gain); s.start(at); } any=true; } }
     for(const p of S.pieces){ const T=seqLen(p); if(!T) continue; let t=0;
       for(let lap=0;t<D&&lap<2000;lap++) for(const it of p.items){ const L=itemLen(it), m=MEDIA.get(it.m); if(t>=D) break;
         if(m&&m.kind==='vid'&&it.sound){ const b=await dec(m.file); if(b){ const sp=it.speed||1, pass=m.dur/sp, np=it.loop==='ping'?2:1;
