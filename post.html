@@ -91,6 +91,7 @@ details summary{cursor:pointer;font-weight:600}
       <div id="pieceTools" hidden>
         <div class="row"><label>Forma</label><div class="seg" id="shapeSel"><button type="button" data-v="rect">▢ Cuadro</button><button type="button" data-v="round">▢ Redondo</button><button type="button" data-v="circle">◯ Círculo</button></div></div>
         <div class="row" id="radRow"><label>Esquinas <small id="radOut"></small></label><input type="range" id="rad" min="0" max="0.5" step="0.01"></div>
+        <div class="acts" id="quick"><button type="button" id="pRep">⇄ Reemplazar foto</button><button type="button" id="pClear">🗑 Vaciar cuadro</button></div>
         <label class="slot" id="addMedia">+ Agregar fotos o videos a este cuadro<input type="file" multiple accept="image/*,video/*,.gif,.mp4,.mov,.webm"></label>
         <div class="items" id="items"></div>
         <div class="row"><label>Encaje</label><div class="seg" id="fitSel"><button type="button" data-v="cover">Llenar (recortar)</button><button type="button" data-v="contain">Completo</button></div></div>
@@ -2404,12 +2405,17 @@ const TPL={
 const MYT='estela-post-mis';
 const myTpls=()=>{ try{ const a=JSON.parse(localStorage.getItem(MYT)||'[]'); return Array.isArray(a)?a:[]; }catch(e){ return []; } };
 function applyTpl(k){
-  const old=S.pieces||[]; let list;
+  const old=(S.pieces||[]).slice().sort((a,b)=>(a.y-b.y)||(a.x-b.x)).filter(p=>p.items.length); let list;   // tus fotos, en el orden en que se ven
   if(k[0]==='u'){ const t=myTpls().find(x=>'u'+x.id===k); if(!t) return; if(t.fmt!==S.fmt){ S.fmt=t.fmt; setDims(); sizeCanvas(); } S.bg=t.bg||S.bg; list=t.pieces.map(p=>mk({...p,id:undefined,items:[]})); }
   else if(k==='blanco'){ const its=old.flatMap(p=>p.items); S.pieces=its.map(it=>mk({items:[it]})); autoArrange(); sel=null; persist(); refresh(); say(its.length?'Acomodé tus '+its.length+' fotos. Muévelas o toca "Acomodar solas".':'En blanco: sube varias fotos y se acomodan solas.'); return; }
   else list=TPL[k].f().map(o=>mk(o));
-  list.forEach((p,i)=>{ if(old[i]&&old[i].items.length) p.items=old[i].items; p.id=pSeq++; });     // tus fotos se quedan en el mismo orden de cuadros
-  S.pieces=list; sel=null; persist(); refresh(); say('Plantilla puesta. Toca un cuadro para cambiarlo.');
+  list.forEach(p=>p.id=pSeq++);
+  const slots=list.slice().sort((a,b)=>(a.y-b.y)||(a.x-b.x));          // cada cuadro con fotos pasa a un lugar de la plantilla, en orden
+  const flat=old.flatMap(o=>o.items), units=flat.length<=slots.length?flat.map(it=>[it]):old.map(o=>o.items);   // si caben, una foto por cuadro; si no, se respetan tus grupos
+  units.forEach((u,i)=>{ if(slots.length) slots[i%slots.length].items.push(...u); });
+  S.pieces=list; sel=null; persist(); refresh();
+  const extra=units.length-slots.length;
+  say(!old.length?'Plantilla puesta. Toca un cuadro para agregar fotos.':extra>0?'Reacomodé tus fotos. Sobraban '+extra+': se juntaron con otras y van cambiando en el mismo cuadro.':'Reacomodé tus fotos en la plantilla.');
 }
 if(!Array.isArray(S.pieces)) S.pieces=TPL.uno.f().map(o=>mk(o)); else S.pieces=S.pieces.map(p=>mk({...p,id:undefined,items:[]}));
 
@@ -2571,6 +2577,8 @@ $('addMedia').querySelector('input').onchange=async e=>{ const p=selP(); if(!p) 
 $('pAdd').onclick=()=>{ const p=mk({x:COLS/2-4,y:ROWS/2-4,w:8,h:8}); S.pieces.push(p); sel=p.id; persist(); refresh(); };
 $('pDup').onclick=()=>{ const p=selP(); if(!p) return; const q=mk({...p,id:undefined,x:Math.min(COLS-1,p.x+1),y:Math.min(ROWS-1,p.y+1),items:p.items.map(i=>({...i}))}); S.pieces.push(q); sel=q.id; persist(); refresh(); };
 $('pFront').onclick=()=>{ const p=selP(); if(!p) return; S.pieces=S.pieces.filter(x=>x!==p).concat(p); persist(); };
+$('pClear').onclick=()=>{ const p=selP(); if(!p||!p.items.length) return; if(!confirm('¿Borrar las '+p.items.length+' fotos/videos de este cuadro? El cuadro se queda.')) return; p.items=[]; persist(); refresh(); };
+$('pRep').onclick=()=>{ const p=selP(); if(p) replaceItem(p,0); };
 $('pDel').onclick=()=>{ const p=selP(); if(!p) return; S.pieces=S.pieces.filter(x=>x!==p); sel=null; persist(); refresh(); };
 function buildItems(p){ const box=$('items'); box.innerHTML='';
   p.items.forEach((it,i)=>{ const m=MEDIA.get(it.m); if(!m) return; const row=document.createElement('div'); row.className='it';
@@ -2586,12 +2594,16 @@ function buildItems(p){ const box=$('items'); box.innerHTML='';
       vo.append('Velocidad',sp,bt2('◀ Reversa',!!it.rev,()=>{ it.rev=!it.rev; }),bt2('↻ Repetir',it.loop!=='ping',()=>{ it.loop='loop'; }),bt2('⇄ Ida y vuelta',it.loop==='ping',()=>{ it.loop='ping'; }));
       row.classList.add('hasv'); setTimeout(()=>row.appendChild(vo)); }
     const bt=document.createElement('div'); bt.className='bt';
-    for(const [lab,fn] of [['↑',()=>{ if(i>0){ p.items.splice(i-1,0,p.items.splice(i,1)[0]); } }],['↓',()=>{ if(i<p.items.length-1){ p.items.splice(i+1,0,p.items.splice(i,1)[0]); } }],['✕',()=>{ p.items.splice(i,1); }]]){
-      const b=document.createElement('button'); b.type='button'; b.textContent=lab; b.onclick=()=>{ fn(); refresh(); }; bt.appendChild(b); }
+    for(const [lab,fn] of [['↑',()=>{ if(i>0){ p.items.splice(i-1,0,p.items.splice(i,1)[0]); } }],['↓',()=>{ if(i<p.items.length-1){ p.items.splice(i+1,0,p.items.splice(i,1)[0]); } }],['⇄',()=>replaceItem(p,i)],['🗑',()=>{ p.items.splice(i,1); }]]){
+      const b=document.createElement('button'); b.type='button'; b.textContent=lab; b.title={'↑':'Subir','↓':'Bajar','⇄':'Reemplazar','🗑':'Borrar'}[lab]; b.onclick=()=>{ fn(); refresh(); }; bt.appendChild(b); }
     row.append(th,mid,bt); box.appendChild(row); });
   if(p.items.length>1) box.insertAdjacentHTML('beforeend','<p class="hint">Se muestran en este orden y se repiten. Puedes mezclar fotos y videos.</p>');
 }
-function refreshPiece(){ const p=selP(); $('pieceTools').hidden=!p; $('noSel').hidden=!!p; $('pDup').disabled=$('pFront').disabled=$('pDel').disabled=!p; shapeSeg(); fitSeg(); if(!p) return;
+const repIn=Object.assign(document.createElement('input'),{type:'file',accept:'image/*,video/*,.gif,.mp4,.mov,.webm'}); let repTo=null;
+function replaceItem(p,i){ repTo={p,i}; repIn.value=''; repIn.click(); }
+repIn.onchange=async()=>{ const f=repIn.files[0]; if(!f||!repTo) return; const {p,i}=repTo; repTo=null; say('Cargando '+f.name+'…'); const m=await addMedia(f); if(!m) return;
+  const it=p.items[i]; if(it) it.m=m.id; else p.items.push(newItem(m)); persist(); refresh(); say('Reemplazada. Se quedaron sus ajustes.'); };
+function refreshPiece(){ const p=selP(); $('pieceTools').hidden=!p; $('quick').hidden=!p||!p.items.length; $('noSel').hidden=!!p; $('pDup').disabled=$('pFront').disabled=$('pDel').disabled=!p; shapeSeg(); fitSeg(); if(!p) return;
   for(const [k,f] of SL){ $(k).value=p[k]; if(f) $(k+'Out').textContent=f(p[k]); }
   $('radRow').hidden=p.shape!=='round'; $('panBox').hidden=p.fit!=='cover'; buildItems(p); }
 // 4 audio
