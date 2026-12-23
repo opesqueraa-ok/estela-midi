@@ -50,6 +50,11 @@ h1 span{color:var(--accent)}
 .acts{display:grid;grid-template-columns:repeat(3,1fr);gap:4px}
 .acts button{padding:6px 2px;font-size:12px}
 .foot{display:flex;gap:5px;flex-wrap:wrap;border-top:1px solid var(--line);padding-top:8px;margin-top:auto}
+.tpl.mine{position:relative}.tpl .del{position:absolute;top:2px;right:2px;width:18px;height:18px;border-radius:50%;background:rgba(0,0,0,.6);color:#fff;font-size:11px;line-height:18px;text-align:center;cursor:pointer}
+.saveTpl{width:100%;margin-bottom:6px}
+.vfx summary{cursor:pointer;font-weight:600;padding:6px 0}
+.vfx #vfxBox button{margin-top:4px}
+.labEdit{position:absolute;z-index:50;font:600 13px var(--mono);letter-spacing:1px;padding:4px 6px;border-radius:6px;border:2px solid var(--accent);background:#fff;color:#111;text-transform:uppercase}
 #tplGrid{display:grid;grid-template-columns:repeat(4,1fr);gap:5px}
 .tpl{padding:3px;display:flex;flex-direction:column;gap:2px;align-items:stretch;font-size:11px}
 .tpl canvas{width:100%;aspect-ratio:9/16;}
@@ -169,6 +174,7 @@ input[type=color]{width:44px;height:28px;border:1px solid var(--line);border-rad
         <div id="vPan"><div class="row"><label for="panX">← Encuadre →</label><input type="range" id="panX" min="0" max="1" step="0.01"></div>
         <div class="row"><label for="panY">↑ Encuadre ↓</label><input type="range" id="panY" min="0" max="1" step="0.01"></div>
         <div class="row"><label for="vZoom">Zoom</label><input type="range" id="vZoom" min="1" max="3" step="0.05"></div></div></div>
+      <details id="vfxWrap" class="vfx"><summary>Imagen y efectos del video</summary><div id="vfxBox"></div></details>
       <div id="prmBox"></div>
       <div class="acts" id="genTools">
         <button id="pFront" type="button" title="Poner encima de las demás">↑ Al frente</button><button id="pBack" type="button" title="Poner debajo de las demás">↓ Atrás</button><button id="pRemove" type="button" title="Quitar esta pieza">✕ Quitar</button><button id="pSwap" type="button" title="Poner otro generador en este mismo lugar">⇄ Reemplazar</button>
@@ -180,6 +186,7 @@ input[type=color]{width:44px;height:28px;border:1px solid var(--line);border-rad
   <div class="sec" data-short="Generad."><h2><b>3</b> Generadores</h2><div class="body">
     <div class="tabs" id="genTabs"><button type="button" data-v="tpl">Plantillas</button><button type="button" data-v="add">Agregar uno</button></div>
     <p class="hint" id="genHint"></p>
+    <button type="button" id="saveTpl" class="saveTpl">★ Guardar este acomodo como plantilla</button>
     <div id="tplGrid"></div>
     <div id="swapBar" hidden><span></span><button type="button" id="swapDone" class="primary">Listo</button></div>
     <div id="gallery"></div>
@@ -2273,11 +2280,29 @@ function updatePalette(src,t,force,rsrc){
 /* ---------- Dibujo: fondo desenfocado, video nítido en medio y generadores encima ---------- */
 const blurCv=document.createElement('canvas'), blurCx=blurCv.getContext('2d');
 function videoRect(W){ const p=pieceOf('video'); if(!p) return null; return pRect(p,W/BW()); }
+/* Texto de la etiqueta: el que escribiste; en un piano roll sin renombrar, el nombre de tu MIDI */
+function labText(p){ let lab=String(p.label||'').toUpperCase();
+  if(p.type==='pianoroll'&&p.prm&&+p.prm.inst&&p.autoLab!==false){ const m=lab.match(/^(\d+)\s/); lab=(m?m[1]+' ':'')+instName(+p.prm.inst).toUpperCase(); }
+  return lab; }
+/* Ajustes de imagen del video (exposición, contraste…) y su reacción al sonido */
+const VFX0={expo:0,contr:1,sat:1,hue:0,blur:0,vig:0,grain:0,react:'none',ramt:0.5};
+const vfxOf=p=>Object.assign({},VFX0,p&&p.vfx||{});
+function vfxFilter(v,k,e){ const f=[], ex=v.expo+(v.react==='expo'?e*v.ramt*0.8:0);
+  if(ex) f.push('brightness('+(1+ex).toFixed(3)+')'); if(v.contr!==1) f.push('contrast('+v.contr+')'); if(v.sat!==1) f.push('saturate('+v.sat+')');
+  if(v.hue) f.push('hue-rotate('+v.hue+'deg)'); if(v.blur) f.push('blur('+(v.blur*k).toFixed(2)+'px)'); return f.join(' ')||'none'; }
+const vfxHit=v=>v.react==='none'?0:hitEnv('kick',drawT,8);
+let noiseCv=null;
+function vfxOver(c,r,v,k,e){
+  if(v.react==='flash'&&e>0.01){ c.fillStyle='rgba(255,255,255,'+(e*v.ramt*0.6).toFixed(3)+')'; c.fillRect(r.x,r.y,r.w,r.h); }
+  if(v.vig>0){ const g=c.createRadialGradient(r.x+r.w/2,r.y+r.h/2,Math.min(r.w,r.h)*0.25,r.x+r.w/2,r.y+r.h/2,Math.hypot(r.w,r.h)*0.55); g.addColorStop(0,'rgba(0,0,0,0)'); g.addColorStop(1,'rgba(0,0,0,'+v.vig.toFixed(3)+')'); c.fillStyle=g; c.fillRect(r.x,r.y,r.w,r.h); }
+  if(v.grain>0){ if(!noiseCv){ noiseCv=document.createElement('canvas'); noiseCv.width=noiseCv.height=160; const nx=noiseCv.getContext('2d'), im=nx.createImageData(160,160); for(let i=0;i<im.data.length;i+=4){ const n=Math.random()*255; im.data[i]=im.data[i+1]=im.data[i+2]=n; im.data[i+3]=255; } nx.putImageData(im,0,0); }
+    c.save(); c.beginPath(); c.rect(r.x,r.y,r.w,r.h); c.clip(); c.globalAlpha=v.grain*0.5; c.globalCompositeOperation='overlay'; const pt=c.createPattern(noiseCv,'repeat'), s=Math.max(1,k*1.5);
+    pt.setTransform(new DOMMatrix([s,0,0,s,Math.floor(Math.random()*160),Math.floor(Math.random()*160)])); c.fillStyle=pt; c.fillRect(r.x,r.y,r.w,r.h); c.restore(); } }
 function drawBg(c,W,H,src){
   if(R.style==='claro'){ c.fillStyle=R.bgLight; c.fillRect(0,0,W,H); return; }
   if(R.bgMode==='blur'&&src&&F.video){
     const el=F.video.el, vw=el.videoWidth||16, vh=el.videoHeight||9, bw=HZ()?96:54, bh=HZ()?54:96; if(blurCv.width!==bw||blurCv.height!==bh){ blurCv.width=bw; blurCv.height=bh; }
-    const sc=Math.max(bw/vw,bh/vh)*1.08; blurCx.filter='blur(2px) saturate(1.25)'; blurCx.drawImage(src,(bw-vw*sc)/2,(bh-vh*sc)/2,vw*sc,vh*sc); blurCx.filter='none';
+    const sc=Math.max(bw/vw,bh/vh)*1.08; { const vp=R.pieces.find(x=>x.type==='video'), v=vfxOf(vp), f=vfxFilter({...v,blur:0},1,0); blurCx.filter='blur(2px) saturate(1.25)'+(f==='none'?'':' '+f); } blurCx.drawImage(src,(bw-vw*sc)/2,(bh-vh*sc)/2,vw*sc,vh*sc); blurCx.filter='none';
     c.save(); c.imageSmoothingEnabled=true; c.imageSmoothingQuality='high'; c.drawImage(blurCv,0,0,W,H); c.restore();
   } else { c.fillStyle=R.bgCol; c.fillRect(0,0,W,H); }
   if(R.bgDim>0){ c.fillStyle='rgba(0,0,0,'+R.bgDim+')'; c.fillRect(0,0,W,H); }
@@ -2285,12 +2310,14 @@ function drawBg(c,W,H,src){
 const isVidP=p=>p.type==='video'||p.type==='roll';
 function drawVideo(c,r,src,p){
   if(!src){ c.fillStyle=R.style==='claro'?'rgba(28,36,48,0.08)':'rgba(0,0,0,0.4)'; c.fillRect(r.x,r.y,r.w,r.h); return; }
-  c.save(); c.imageSmoothingEnabled=true; c.imageSmoothingQuality='high';
+  const v=vfxOf(p), e=vfxHit(v), k=c.canvas.width/BW();
+  c.save(); c.imageSmoothingEnabled=true; c.imageSmoothingQuality='high'; c.beginPath(); c.rect(r.x,r.y,r.w,r.h); c.clip(); c.filter=vfxFilter(v,k,e);
+  if(v.react==='zoom'&&e>0.005){ const z=1+e*v.ramt*0.12, cx0=r.x+r.w/2, cy0=r.y+r.h/2; c.translate(cx0,cy0); c.scale(z,z); c.translate(-cx0,-cy0); }
   if(p&&p.fit==='cover'){ const sw=src.displayWidth||src.videoWidth||src.width, sh=src.displayHeight||src.videoHeight||src.height, s=Math.max(r.w/sw,r.h/sh)*(p.zoom||1), cw=r.w/s, ch=r.h/s;
     const sx=(sw-cw)*clamp(p.panX==null?0.5:p.panX,0,1), sy=(sh-ch)*clamp(p.panY==null?0.5:p.panY,0,1); c.drawImage(src,sx,sy,cw,ch,r.x,r.y,r.w,r.h); }
   else if(p&&p.type==='roll'){ const sw=src.displayWidth||src.videoWidth||src.width, sh=src.displayHeight||src.videoHeight||src.height, s=Math.min(r.w/sw,r.h/sh); c.drawImage(src,r.x+(r.w-sw*s)/2,r.y+(r.h-sh*s)/2,sw*s,sh*s); }
   else c.drawImage(src,r.x,r.y,r.w,r.h);
-  c.restore();
+  c.restore(); vfxOver(c,r,v,k,e);
 }
 let drawT=0;
 function draw(c,W,H,srcs){
@@ -2300,8 +2327,7 @@ function draw(c,W,H,srcs){
   drawBg(c,W,H,src);
   for(const p of R.pieces){
     const r=pRect(p,k);
-    let lab=p.showLabel&&p.label?p.label.toUpperCase():'';
-    if(lab&&p.type==='pianoroll'&&p.prm&&+p.prm.inst&&p.autoLab!==false){ const m=lab.match(/^(\d+)\s/); lab=(m?m[1]+' ':'')+instName(+p.prm.inst).toUpperCase(); }   // la etiqueta dice el nombre de tu MIDI
+    const lab=p.showLabel&&p.label?labText(p):'';
     if(isVidP(p)){ const vl=light&&lab&&p.frame, vr=vl?{x:r.x,y:r.y+34*k,w:r.w,h:Math.max(2,r.h-34*k)}:r;
       drawVideo(c,vr,p.type==='roll'?srcs.roll:src,p); if(p.frame) drawFrame(c,p,r,k); if(vl) drawLab(c,lab,r,k); continue; }
     const G=GENS[p.type]; if(!G) continue;
@@ -3254,14 +3280,25 @@ const TPL_H={
     {type:'onda',x:1,y:18.6,w:40.67,h:2.4,...NF},
     {type:'tiempo',x:1,y:21.7,w:40.67,h:1.5,...NF}]
 };
-const TPLS=()=>HZ()?TPL_H:TPL_V;
+/* Mis plantillas: tus acomodos guardados (piezas, ajustes, nombres, estilo y colores), en este navegador */
+const MYT='estela-reels-mis';
+const myTpls=()=>{ try{ const a=JSON.parse(localStorage.getItem(MYT)||'[]'); return Array.isArray(a)?a:[]; }catch(e){ return []; } };
+const MY_KEYS=['style','bgMode','bgCol','bgLight','bgDim','colMode','color','color2','rollCol'];
+function saveMyTpl(name){ const a=myTpls(), t={id:Date.now(),name,orient:R.orient||'v',pieces:R.pieces.map(({id,...p})=>JSON.parse(JSON.stringify(p)))}; MY_KEYS.forEach(k=>t[k]=R[k]);
+  a.push(t); localStorage.setItem(MYT,JSON.stringify(a)); return t; }
+function delMyTpl(id){ localStorage.setItem(MYT,JSON.stringify(myTpls().filter(t=>t.id!==id))); }
+function TPLS(){ const base=HZ()?TPL_H:TPL_V, o={};
+  for(const t of myTpls()) if((t.orient||'v')===(R.orient||'v')){ const key='u'+t.id; o[key]=()=>JSON.parse(JSON.stringify(t.pieces)); TPL_STYLE[key]=t.style; TPL_INFO[key]='★ '+t.name; }
+  return Object.assign(o,base); }
 const TPL_STYLE={duo:'claro',duo2:'claro',duoh:'claro',rollh:'claro',rollo:'claro',rollo2:'claro',rollo3:'claro',rack:'claro'};
 const TPL_INFO={duo:'2 instrumentos',duo2:'Video + 2 instr.',duoh:'2 instrumentos',panorama:'Panorámico',cine:'Cine',rollh:'Piano roll',estudioh:'Estudio',rollo:'Piano roll',rollo2:'Roll + video',rollo3:'Video + roll',rack:'Rack',clasico:'Clásico',estudio:'Estudio',picos:'Picos',limpio:'Limpio',bosque:'Bosque',cosmos:'Cosmos',senal:'Señal',espejo:'Espejo',denso:'Lleno',minimo:'Mínimo'};
 const GEN_SIZE={pianoroll:[22,12],datos:[22,2.2],osciloscopio:[11,4],barras:[11,4],niveles:[8,3],titulo:[22,4],tiempo:[22,2],onda:[22,4],golpes:[14,6],espectro:[14,6],medidores:[7,8],secuenciador:[9,9],glifos:[22,4],cuentas:[22,6],escaner:[22,10],lluvia:[22,10],raices:[22,10]};
 let pieceSeq=1, sel=null, bdrag=null;
 function mkPiece(o){ return Object.assign({id:pieceSeq++,frame:true,showLabel:true,label:'',gain:1},o); }
 function applyTemplate(name){ R.pieces=TPLS()[name]().map(p=>mkPiece({...p,prm:p.prm?{...p.prm}:undefined})); R.template=name;
-  R.style=TPL_STYLE[name]||'noche'; if(R.style==='claro'&&R.colMode==='video') R.colMode='roll'; if(R.style!=='claro'&&R.colMode==='roll'&&!F.roll) R.colMode='video'; palT=-9; sel=null; persist(); refreshSel(); }
+  R.style=TPL_STYLE[name]||'noche'; const my=name[0]==='u'?myTpls().find(t=>'u'+t.id===name):null;
+  if(my) MY_KEYS.forEach(k=>{ if(my[k]!==undefined) R[k]=my[k]; });
+  else { if(R.style==='claro'&&R.colMode==='video') R.colMode='roll'; if(R.style!=='claro'&&R.colMode==='roll'&&!F.roll) R.colMode='video'; } palT=-9; sel=null; persist(); refreshSel(); }
 if(!Array.isArray(R.pieces)||!R.pieces.some(p=>p.type==='video')) R.pieces=(HZ()?TPL_H.panorama:TPL_V.clasico)().map(p=>mkPiece(p));
 else { for(const p of R.pieces) pieceSeq=Math.max(pieceSeq,(p.id||0)+1); R.pieces=R.pieces.filter(p=>isVidP(p)||GENS[p.type]); R.pieces.forEach(p=>{ if(!p.id) p.id=pieceSeq++; if(!p.gain) p.gain=1; }); }
 function setOrient(o){                              // cambia entre reel y horizontal; cada uno recuerda su acomodo
@@ -3430,8 +3467,11 @@ document.querySelectorAll('#genTabs button').forEach(b=>b.onclick=()=>{ genTab=b
 { const box=$('gallery'); for(const k in GENS){ const G=GENS[k], b=document.createElement('button'); b.type='button'; b.className='gen'; b.innerHTML='<b>'+G.name+'</b><span>'+G.desc+'</span>';
     b.dataset.v=k; b.onclick=()=>{ if(swapId!=null&&swapTo(k)) return; addGen(k); say(G.name+' agregado. Arrástralo a donde quieras.'); }; box.appendChild(b); } }
 function buildTpl(){ const box=$('tplGrid'); box.innerHTML=''; for(const k in TPLS()){ const b=document.createElement('button'); b.type='button'; b.className='tpl'; b.dataset.v=k; const c2=document.createElement('canvas'); c2.width=HZ()?320:180; c2.height=HZ()?180:320;
-    b.appendChild(c2); b.appendChild(document.createTextNode(TPL_INFO[k])); b.onclick=()=>{ applyTemplate(k); refreshGen(); refreshUI(); say('Plantilla '+TPL_INFO[k]+' puesta. Cámbiala como quieras.'); }; box.appendChild(b); } }
+    b.appendChild(c2); b.appendChild(document.createTextNode(TPL_INFO[k]));
+    if(k[0]==='u'){ b.classList.add('mine'); const x=document.createElement('span'); x.className='del'; x.textContent='✕'; x.title='Borrar esta plantilla';
+      x.onclick=ev=>{ ev.stopPropagation(); if(confirm('¿Borrar la plantilla "'+TPL_INFO[k].slice(2)+'"?')){ delMyTpl(+k.slice(1)); buildTpl(); thumbsFor=null; refreshGen(); } }; b.appendChild(x); } b.onclick=()=>{ applyTemplate(k); refreshGen(); refreshUI(); say('Plantilla '+TPL_INFO[k]+' puesta. Cámbiala como quieras.'); }; box.appendChild(b); } }
 buildTpl(); document.body.classList.toggle('hz',HZ());
+$('saveTpl').onclick=()=>{ const n=prompt('Nombre de tu plantilla (ej. "2 rolls azul"):',''); if(!n||!n.trim()) return; saveMyTpl(n.trim().slice(0,30)); buildTpl(); thumbsFor=null; refreshGen(); say('Plantilla "'+n.trim()+'" guardada. Está en 3 → Plantillas, con ★.'); };
 document.querySelectorAll('#orientSel button').forEach(b=>b.onclick=()=>{ if(exporting) return; setOrient(b.dataset.v); document.body.classList.toggle('hz',HZ()); buildTpl(); thumbsFor=null; refreshSel(); refreshGen(); refreshZones(); refreshUI();
   say(HZ()?'Modo YouTube horizontal (1920×1080). Tu acomodo de reel quedó guardado.':'Modo reel vertical. Tu acomodo horizontal quedó guardado.'); });
 let thumbsFor=null;
@@ -3466,7 +3506,7 @@ function refreshGen(){
   $('swapBar').hidden=!sp||genTab!=='add'; if(sp) $('swapBar').querySelector('span').textContent='Reemplazando: '+GENS[sp.type].name+'. Toca el que quieras poner en su lugar.';
   document.querySelectorAll('#gallery .gen').forEach(b=>b.classList.toggle('cur',!!sp&&b.dataset.v===sp.type));
   document.querySelectorAll('#genTabs button').forEach(b=>b.classList.toggle('on',b.dataset.v===genTab));
-  $('tplGrid').hidden=genTab!=='tpl'; $('gallery').hidden=genTab!=='add';
+  $('tplGrid').hidden=$('saveTpl').hidden=genTab!=='tpl'; $('gallery').hidden=genTab!=='add';
   $('genHint').textContent=genTab==='tpl'?'Elige una distribución. Cambia el acomodo que tenías.':swapId!=null?'Toca otro generador en la vista para reemplazar ese.':'Toca uno para ponerlo arriba o abajo del video.';
   document.querySelectorAll('.tpl').forEach(b=>b.classList.toggle('on',b.dataset.v===R.template));
   const key=(AN?AN.dur:0)+'|'+R.colMode+R.color+R.color2+R.rollCol+R.bgLight+TRK.size;
@@ -3478,17 +3518,33 @@ const selP=()=>R.pieces.find(x=>x.id===sel);
 function refreshSel(){
   const p=selP(); $('selBox').hidden=!p; $('selNone').hidden=!!p; if(!p) return;
   const isV=isVidP(p), G=GENS[p.type];
-  $('selName').textContent=p.type==='roll'?'Grabación del piano roll':isV?'Tu video':G.name; refreshVid(p); $('vidTools').hidden=!isV; $('genTools').hidden=isV;
-  $('pFrame').classList.toggle('on',!!p.frame); $('pLabelOn').classList.toggle('on',!!p.showLabel); $('pLabel').value=p.label||'';
+  $('selName').textContent=p.type==='roll'?'Grabación del piano roll':isV?'Tu video':G.name; refreshVid(p); $('vidTools').hidden=!isV; $('vfxWrap').hidden=!isV; $('genTools').hidden=isV;
+  $('pFrame').classList.toggle('on',!!p.frame); $('pLabelOn').classList.toggle('on',!!p.showLabel); $('pLabel').value=p.type==='pianoroll'&&p.autoLab!==false?labText(p):(p.label||''); buildVfx(p);
   const noL=(isV&&R.style!=='claro')||(G&&G.text); $('pLabelOn').hidden=noL; $('pLabel').hidden=noL||!p.showLabel;
   $('pCopy').hidden=isV||(G&&G.text); $('pSwap').hidden=isV;
   buildPrm(p);
 }
 $('pFrame').onclick=()=>{ const p=selP(); if(p){ p.frame=!p.frame; persist(); refreshSel(); } };
 $('pLabelOn').onclick=()=>{ const p=selP(); if(p){ p.showLabel=!p.showLabel; persist(); refreshSel(); } };
-$('pLabel').oninput=e=>{ const p=selP(); if(p){ p.label=e.target.value; persist(); } };
+$('pLabel').oninput=e=>{ const p=selP(); if(p){ p.label=e.target.value; p.autoLab=false; persist(); } };
+/* Doble clic en una pieza: renombras su etiqueta ahí mismo */
+cv.addEventListener('dblclick',e=>{ if(exporting) return; const h=hitPiece(cvPoint(e)); if(!h) return; const p=h.p; if(GENS[p.type]&&GENS[p.type].text) return;
+  const bx=cv.getBoundingClientRect(), u=bx.width/COLS, inp=document.createElement('input'); inp.className='labEdit'; inp.value=labText(p)||'';
+  Object.assign(inp.style,{left:(bx.left+scrollX+p.x*u)+'px',top:(bx.top+scrollY+p.y*u)+'px',width:Math.max(120,p.w*u*0.8)+'px'}); document.body.appendChild(inp); inp.focus(); inp.select();
+  let fin=false; const done=ok=>{ if(fin) return; fin=true; if(ok){ p.label=inp.value; p.autoLab=false; p.showLabel=!!inp.value; if(inp.value&&!p.frame&&R.style!=='claro') p.frame=true; persist(); refreshSel(); } inp.remove(); };
+  inp.onkeydown=ev=>{ if(ev.key==='Enter') done(true); if(ev.key==='Escape') done(false); }; inp.onblur=()=>done(true); });
 $('pFront').onclick=()=>moveSel(true); $('pBack').onclick=()=>moveSel(false); $('pRemove').onclick=removeSel;
 $('vCenter').onclick=()=>{ centerVideo(false); refreshSel(); }; $('vFull').onclick=()=>{ centerVideo(true); refreshSel(); };
+const VFX_UI=[['expo','Exposición',-1,1,0.01,v=>(v>0?'+':'')+Math.round(v*100)+'%'],['contr','Contraste',0.5,2,0.01,v=>'×'+(+v).toFixed(2)],['sat','Saturación',0,2,0.01,v=>Math.round(v*100)+'%'],
+  ['hue','Tono',-180,180,1,v=>Math.round(v)+'°'],['blur','Desenfoque',0,12,0.1,v=>(+v).toFixed(1)],['vig','Viñeta',0,1,0.01,v=>Math.round(v*100)+'%'],['grain','Grano',0,1,0.01,v=>Math.round(v*100)+'%'],['ramt','Fuerza de la reacción',0,1,0.01,v=>Math.round(v*100)+'%']];
+function buildVfx(p){ const box=$('vfxBox'); box.innerHTML=''; if(!isVidP(p)) return; const v=vfxOf(p);
+  const set=(k,x)=>{ p.vfx=Object.assign({},p.vfx||{}); p.vfx[k]=x; persist(); };
+  const rs=document.createElement('div'); rs.className='row'; rs.innerHTML='<label>Reacción al sonido</label>'; const sl=document.createElement('select');
+  for(const [a,b] of [['none','Ninguna (quieto)'],['zoom','Zoom con el bombo'],['flash','Destello con el bombo'],['expo','Se ilumina con el bombo']]){ const o=document.createElement('option'); o.value=a; o.textContent=b; sl.appendChild(o); }
+  sl.value=v.react; sl.onchange=()=>{ set('react',sl.value); buildVfx(p); }; rs.appendChild(sl); box.appendChild(rs);
+  for(const [k,lab,a,b,st,fm] of VFX_UI){ if(k==='ramt'&&v.react==='none') continue; const row=document.createElement('div'); row.className='row'; row.innerHTML='<label>'+lab+' <small>'+fm(v[k])+'</small></label>';
+    const r=document.createElement('input'); r.type='range'; r.min=a; r.max=b; r.step=st; r.value=v[k]; r.oninput=()=>{ set(k,+r.value); row.querySelector('small').textContent=fm(+r.value); }; row.appendChild(r); box.appendChild(row); }
+  const rb=document.createElement('button'); rb.type='button'; rb.textContent='↺ Imagen original'; rb.onclick=()=>{ p.vfx={}; persist(); buildVfx(p); }; box.appendChild(rb); }
 function refreshVid(p){ if(!isVidP(p)) return; const cov=p.fit==='cover';
   $('vFill').classList.toggle('on',cov); $('vPan').hidden=!cov; $('vCenter').hidden=$('vFull').hidden=p.type!=='video';
   $('panX').value=p.panX==null?0.5:p.panX; $('panY').value=p.panY==null?0.5:p.panY; $('vZoom').value=p.zoom||1; }
