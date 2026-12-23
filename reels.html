@@ -2139,6 +2139,40 @@ if (typeof module === "object" && typeof module.exports === "object") Object.ass
 
 </script>
 <script>
+/* ---------- Efecto tarjeta: esquinas redondeadas, un poco de ojo de pez y sombra (Reels y Post) ---------- */
+const CARD={gl:null,cv:null,tex:null,u:{}};
+function fishCanvas(src,cr,w,h,amt){                       // la imagen recortada y curvada (el centro se acerca, las orillas quedan)
+  if(!CARD.gl){ const cv=document.createElement('canvas'), gl=cv.getContext('webgl',{premultipliedAlpha:false,preserveDrawingBuffer:true,antialias:false}); if(!gl) return null;
+    const sh=(t,s)=>{ const o=gl.createShader(t); gl.shaderSource(o,s); gl.compileShader(o); return o; }, pr=gl.createProgram();
+    gl.attachShader(pr,sh(gl.VERTEX_SHADER,'attribute vec2 p;varying vec2 v;void main(){v=p*0.5+0.5;gl_Position=vec4(p,0.,1.);}'));
+    gl.attachShader(pr,sh(gl.FRAGMENT_SHADER,'precision highp float;varying vec2 v;uniform sampler2D t;uniform vec4 cr;uniform float k,asp;'+
+      'void main(){vec2 c=v*2.-1.;c.x*=asp;float r2=dot(c,c),m=asp*asp+1.;vec2 s=c*(1.+k*r2)/(1.+k*m);s.x/=asp;vec2 u=s*0.5+0.5;gl_FragColor=texture2D(t,cr.xy+vec2(u.x,1.-u.y)*cr.zw);}'));
+    gl.linkProgram(pr); gl.useProgram(pr); const b=gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER,b); gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,1,-1,-1,1,1,1]),gl.STATIC_DRAW);
+    const loc=gl.getAttribLocation(pr,'p'); gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc,2,gl.FLOAT,false,0,0);
+    const tex=gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D,tex); for(const [a,v] of [[gl.TEXTURE_MIN_FILTER,gl.LINEAR],[gl.TEXTURE_MAG_FILTER,gl.LINEAR],[gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE],[gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D,a,v);
+    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL,false); CARD.gl=gl; CARD.cv=cv; for(const n of ['cr','k','asp']) CARD.u[n]=gl.getUniformLocation(pr,n); }
+  const gl=CARD.gl, cv=CARD.cv; w=Math.max(2,Math.min(4096,Math.round(w))); h=Math.max(2,Math.min(4096,Math.round(h)));
+  if(cv.width!==w||cv.height!==h){ cv.width=w; cv.height=h; } gl.viewport(0,0,w,h);
+  const sw=src.displayWidth||src.videoWidth||src.naturalWidth||src.width, shh=src.displayHeight||src.videoHeight||src.naturalHeight||src.height;
+  try{ gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,src); }catch(e){ return null; }
+  gl.uniform4f(CARD.u.cr,cr.sx/sw,cr.sy/shh,cr.sw/sw,cr.sh/shh); gl.uniform1f(CARD.u.k,amt*0.55); gl.uniform1f(CARD.u.asp,w/h);
+  gl.drawArrays(gl.TRIANGLE_STRIP,0,4); return cv;
+}
+function shapePath(c,r,shape,rad){ c.beginPath();
+  if(shape==='circle'){ c.arc(r.x+r.w/2,r.y+r.h/2,Math.min(r.w,r.h)/2,0,Math.PI*2); }
+  else if(rad>0.5) c.roundRect(r.x,r.y,r.w,r.h,Math.min(rad,r.w/2,r.h/2)); else c.rect(r.x,r.y,r.w,r.h); }
+// o: {shape, rad (px), fish 0-1, shadow 0-1, filter}
+function drawCard(c,src,cr,r,o){
+  const sq=o.shape==='circle'?(()=>{ const d=Math.min(r.w,r.h); return {x:r.x+(r.w-d)/2,y:r.y+(r.h-d)/2,w:d,h:d}; })():r;
+  if(o.shadow>0){ c.save(); shapePath(c,sq,o.shape,o.rad); c.shadowColor='rgba(0,0,0,'+(0.22+0.3*o.shadow).toFixed(3)+')'; c.shadowBlur=o.shadow*Math.min(sq.w,sq.h)*0.09; c.shadowOffsetY=o.shadow*Math.min(sq.w,sq.h)*0.035; c.fillStyle='#000'; c.fill(); c.restore(); }
+  c.save(); shapePath(c,sq,o.shape,o.rad); c.clip(); c.filter=o.filter||'none'; c.imageSmoothingEnabled=true; c.imageSmoothingQuality='high';
+  let img=src, cc=cr;
+  if(o.fish>0.001){ const fc=fishCanvas(src,cr,r.w,r.h,o.fish); if(fc){ img=fc; cc={sx:0,sy:0,sw:fc.width,sh:fc.height}; } }
+  c.drawImage(img,cc.sx,cc.sy,cc.sw,cc.sh,r.x,r.y,r.w,r.h); c.restore(); }
+// recorte para llenar el cuadro (cover) con encuadre y zoom
+function coverCrop(src,r,panX,panY,zoom){ const sw=src.displayWidth||src.videoWidth||src.naturalWidth||src.width, sh=src.displayHeight||src.videoHeight||src.naturalHeight||src.height;
+  const s=Math.max(r.w/sw,r.h/sh)*(zoom||1), cw=r.w/s, ch=r.h/s; return {sx:(sw-cw)*(panX==null?0.5:panX),sy:(sh-ch)*(panY==null?0.5:panY),sw:cw,sh:ch}; }
+
 "use strict";
 const $=id=>document.getElementById(id);
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
@@ -2285,7 +2319,7 @@ function labText(p){ let lab=String(p.label||'').toUpperCase();
   if(p.type==='pianoroll'&&p.prm&&+p.prm.inst&&p.autoLab!==false){ const m=lab.match(/^(\d+)\s/); lab=(m?m[1]+' ':'')+instName(+p.prm.inst).toUpperCase(); }
   return lab; }
 /* Ajustes de imagen del video (exposición, contraste…) y su reacción al sonido */
-const VFX0={expo:0,contr:1,sat:1,hue:0,blur:0,vig:0,grain:0,react:'none',ramt:0.5};
+const VFX0={expo:0,contr:1,sat:1,hue:0,blur:0,vig:0,grain:0,react:'none',ramt:0.5,rad:0,fish:0,shadow:0};
 const vfxOf=p=>Object.assign({},VFX0,p&&p.vfx||{});
 function vfxFilter(v,k,e){ const f=[], ex=v.expo+(v.react==='expo'?e*v.ramt*0.8:0);
   if(ex) f.push('brightness('+(1+ex).toFixed(3)+')'); if(v.contr!==1) f.push('contrast('+v.contr+')'); if(v.sat!==1) f.push('saturate('+v.sat+')');
@@ -2311,6 +2345,13 @@ const isVidP=p=>p.type==='video'||p.type==='roll';
 function drawVideo(c,r,src,p){
   if(!src){ c.fillStyle=R.style==='claro'?'rgba(28,36,48,0.08)':'rgba(0,0,0,0.4)'; c.fillRect(r.x,r.y,r.w,r.h); return; }
   const v=vfxOf(p), e=vfxHit(v), k=c.canvas.width/BW();
+  if(v.rad>0||v.fish>0||v.shadow>0){                       // tarjeta: esquinas redondeadas, ojo de pez y sombra
+    const sw=src.displayWidth||src.videoWidth||src.width, sh=src.displayHeight||src.videoHeight||src.height, z=v.react==='zoom'?1+e*v.ramt*0.12:1;
+    let d=r, cr;
+    if(p&&p.fit==='cover') cr=coverCrop(src,r,clamp(p.panX==null?0.5:p.panX,0,1),clamp(p.panY==null?0.5:p.panY,0,1),(p.zoom||1)*z);
+    else { if(p&&p.type==='roll'){ const s=Math.min(r.w/sw,r.h/sh); d={x:r.x+(r.w-sw*s)/2,y:r.y+(r.h-sh*s)/2,w:sw*s,h:sh*s}; } cr={sx:sw*(1-1/z)/2,sy:sh*(1-1/z)/2,sw:sw/z,sh:sh/z}; }
+    const o={shape:'round',rad:v.rad*Math.min(d.w,d.h)*0.25,fish:v.fish,shadow:v.shadow,filter:vfxFilter(v,k,e)};
+    drawCard(c,src,cr,d,o); c.save(); shapePath(c,d,'round',o.rad); c.clip(); vfxOver(c,d,v,k,e); c.restore(); return; }
   c.save(); c.imageSmoothingEnabled=true; c.imageSmoothingQuality='high'; c.beginPath(); c.rect(r.x,r.y,r.w,r.h); c.clip(); c.filter=vfxFilter(v,k,e);
   if(v.react==='zoom'&&e>0.005){ const z=1+e*v.ramt*0.12, cx0=r.x+r.w/2, cy0=r.y+r.h/2; c.translate(cx0,cy0); c.scale(z,z); c.translate(-cx0,-cy0); }
   if(p&&p.fit==='cover'){ const sw=src.displayWidth||src.videoWidth||src.width, sh=src.displayHeight||src.videoHeight||src.height, s=Math.max(r.w/sw,r.h/sh)*(p.zoom||1), cw=r.w/s, ch=r.h/s;
@@ -3536,12 +3577,14 @@ cv.addEventListener('dblclick',e=>{ if(exporting) return; const h=hitPiece(cvPoi
 $('pFront').onclick=()=>moveSel(true); $('pBack').onclick=()=>moveSel(false); $('pRemove').onclick=removeSel;
 $('vCenter').onclick=()=>{ centerVideo(false); refreshSel(); }; $('vFull').onclick=()=>{ centerVideo(true); refreshSel(); };
 const VFX_UI=[['expo','Exposición',-1,1,0.01,v=>(v>0?'+':'')+Math.round(v*100)+'%'],['contr','Contraste',0.5,2,0.01,v=>'×'+(+v).toFixed(2)],['sat','Saturación',0,2,0.01,v=>Math.round(v*100)+'%'],
-  ['hue','Tono',-180,180,1,v=>Math.round(v)+'°'],['blur','Desenfoque',0,12,0.1,v=>(+v).toFixed(1)],['vig','Viñeta',0,1,0.01,v=>Math.round(v*100)+'%'],['grain','Grano',0,1,0.01,v=>Math.round(v*100)+'%'],['ramt','Fuerza de la reacción',0,1,0.01,v=>Math.round(v*100)+'%']];
+  ['hue','Tono',-180,180,1,v=>Math.round(v)+'°'],['blur','Desenfoque',0,12,0.1,v=>(+v).toFixed(1)],['vig','Viñeta',0,1,0.01,v=>Math.round(v*100)+'%'],['grain','Grano',0,1,0.01,v=>Math.round(v*100)+'%'],['rad','Esquinas redondas',0,1,0.01,v=>Math.round(v*100)+'%'],['fish','Ojo de pez',0,1,0.01,v=>Math.round(v*100)+'%'],['shadow','Sombra',0,1,0.01,v=>Math.round(v*100)+'%'],['ramt','Fuerza de la reacción',0,1,0.01,v=>Math.round(v*100)+'%']];
 function buildVfx(p){ const box=$('vfxBox'); box.innerHTML=''; if(!isVidP(p)) return; const v=vfxOf(p);
   const set=(k,x)=>{ p.vfx=Object.assign({},p.vfx||{}); p.vfx[k]=x; persist(); };
   const rs=document.createElement('div'); rs.className='row'; rs.innerHTML='<label>Reacción al sonido</label>'; const sl=document.createElement('select');
   for(const [a,b] of [['none','Ninguna (quieto)'],['zoom','Zoom con el bombo'],['flash','Destello con el bombo'],['expo','Se ilumina con el bombo']]){ const o=document.createElement('option'); o.value=a; o.textContent=b; sl.appendChild(o); }
   sl.value=v.react; sl.onchange=()=>{ set('react',sl.value); buildVfx(p); }; rs.appendChild(sl); box.appendChild(rs);
+  const cb=document.createElement('button'); cb.type='button'; cb.textContent='▢ Efecto tarjeta (redondo + ojo de pez + sombra)'; cb.style.width='100%';
+  cb.onclick=()=>{ p.vfx=Object.assign({},p.vfx||{},{rad:0.3,fish:0.35,shadow:0.6}); persist(); buildVfx(p); }; box.appendChild(cb);
   for(const [k,lab,a,b,st,fm] of VFX_UI){ if(k==='ramt'&&v.react==='none') continue; const row=document.createElement('div'); row.className='row'; row.innerHTML='<label>'+lab+' <small>'+fm(v[k])+'</small></label>';
     const r=document.createElement('input'); r.type='range'; r.min=a; r.max=b; r.step=st; r.value=v[k]; r.oninput=()=>{ set(k,+r.value); row.querySelector('small').textContent=fm(+r.value); }; row.appendChild(r); box.appendChild(row); }
   const rb=document.createElement('button'); rb.type='button'; rb.textContent='↺ Imagen original'; rb.onclick=()=>{ p.vfx={}; persist(); buildVfx(p); }; box.appendChild(rb); }
