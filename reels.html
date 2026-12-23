@@ -2141,33 +2141,34 @@ if (typeof module === "object" && typeof module.exports === "object") Object.ass
 <script>
 /* ---------- Efecto tarjeta: esquinas redondeadas, un poco de ojo de pez y sombra (Reels y Post) ---------- */
 const CARD={gl:null,cv:null,tex:null,u:{}};
-function fishCanvas(src,cr,w,h,amt){                       // la imagen recortada y curvada (el centro se acerca, las orillas quedan)
+function fishCanvas(src,cr,w,h,amt,adj){                       // la imagen recortada y curvada (el centro se acerca, las orillas quedan)
   if(!CARD.gl){ const cv=document.createElement('canvas'), gl=cv.getContext('webgl',{premultipliedAlpha:false,preserveDrawingBuffer:true,antialias:false}); if(!gl) return null;
     const sh=(t,s)=>{ const o=gl.createShader(t); gl.shaderSource(o,s); gl.compileShader(o); return o; }, pr=gl.createProgram();
     gl.attachShader(pr,sh(gl.VERTEX_SHADER,'attribute vec2 p;varying vec2 v;void main(){v=p*0.5+0.5;gl_Position=vec4(p,0.,1.);}'));
-    gl.attachShader(pr,sh(gl.FRAGMENT_SHADER,'precision highp float;varying vec2 v;uniform sampler2D t;uniform vec4 cr;uniform float k,asp;'+
-      'void main(){vec2 c=v*2.-1.;c.x*=asp;float r2=dot(c,c),m=asp*asp+1.;vec2 s=c*(1.+k*r2)/(1.+k*m);s.x/=asp;vec2 u=s*0.5+0.5;gl_FragColor=texture2D(t,cr.xy+vec2(u.x,1.-u.y)*cr.zw);}'));
+    gl.attachShader(pr,sh(gl.FRAGMENT_SHADER,'precision highp float;varying vec2 v;uniform sampler2D t;uniform vec4 cr;uniform float k,asp,bri,con,sat;'+
+      'void main(){vec2 c=v*2.-1.;c.x*=asp;float r2=dot(c,c),m=asp*asp+1.;vec2 s=c*(1.+k*r2)/(1.+k*m);s.x/=asp;vec2 u=s*0.5+0.5;vec4 q=texture2D(t,cr.xy+vec2(u.x,1.-u.y)*cr.zw);vec3 c3=q.rgb*bri;c3=(c3-0.5)*con+0.5;float l=dot(c3,vec3(0.2126,0.7152,0.0722));c3=mix(vec3(l),c3,sat);gl_FragColor=vec4(clamp(c3,0.,1.),1.);}'));
     gl.linkProgram(pr); gl.useProgram(pr); const b=gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER,b); gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,1,-1,-1,1,1,1]),gl.STATIC_DRAW);
     const loc=gl.getAttribLocation(pr,'p'); gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc,2,gl.FLOAT,false,0,0);
     const tex=gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D,tex); for(const [a,v] of [[gl.TEXTURE_MIN_FILTER,gl.LINEAR],[gl.TEXTURE_MAG_FILTER,gl.LINEAR],[gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE],[gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D,a,v);
-    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL,false); CARD.gl=gl; CARD.cv=cv; for(const n of ['cr','k','asp']) CARD.u[n]=gl.getUniformLocation(pr,n); }
+    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL,false); CARD.gl=gl; CARD.cv=cv; for(const n of ['cr','k','asp','bri','con','sat']) CARD.u[n]=gl.getUniformLocation(pr,n); }
   const gl=CARD.gl, cv=CARD.cv; w=Math.max(2,Math.min(4096,Math.round(w))); h=Math.max(2,Math.min(4096,Math.round(h)));
   if(cv.width!==w||cv.height!==h){ cv.width=w; cv.height=h; } gl.viewport(0,0,w,h);
   const sw=src.displayWidth||src.videoWidth||src.naturalWidth||src.width, shh=src.displayHeight||src.videoHeight||src.naturalHeight||src.height;
   try{ gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,src); }catch(e){ return null; }
-  gl.uniform4f(CARD.u.cr,cr.sx/sw,cr.sy/shh,cr.sw/sw,cr.sh/shh); gl.uniform1f(CARD.u.k,amt*0.55); gl.uniform1f(CARD.u.asp,w/h);
+  gl.uniform4f(CARD.u.cr,cr.sx/sw,cr.sy/shh,cr.sw/sw,cr.sh/shh); gl.uniform1f(CARD.u.k,amt*0.55); gl.uniform1f(CARD.u.asp,w/h); gl.uniform1f(CARD.u.bri,1+((adj&&adj.expo)||0)); gl.uniform1f(CARD.u.con,adj&&adj.contr!=null?adj.contr:1); gl.uniform1f(CARD.u.sat,adj&&adj.sat!=null?adj.sat:1);
   gl.drawArrays(gl.TRIANGLE_STRIP,0,4); return cv;
 }
 function shapePath(c,r,shape,rad){ c.beginPath();
   if(shape==='circle'){ c.arc(r.x+r.w/2,r.y+r.h/2,Math.min(r.w,r.h)/2,0,Math.PI*2); }
   else if(rad>0.5) c.roundRect(r.x,r.y,r.w,r.h,Math.min(rad,r.w/2,r.h/2)); else c.rect(r.x,r.y,r.w,r.h); }
-// o: {shape, rad (px), fish 0-1, shadow 0-1, filter}
+// o: {shape, rad (px), fish 0-1, shadow 0-1, filter, adj:{expo,contr,sat} (se hace con WebGL: funciona también en Safari/iPhone)}
 function drawCard(c,src,cr,r,o){
   const sq=o.shape==='circle'?(()=>{ const d=Math.min(r.w,r.h); return {x:r.x+(r.w-d)/2,y:r.y+(r.h-d)/2,w:d,h:d}; })():r;
   if(o.shadow>0){ c.save(); shapePath(c,sq,o.shape,o.rad); c.shadowColor='rgba(0,0,0,'+(0.22+0.3*o.shadow).toFixed(3)+')'; c.shadowBlur=o.shadow*Math.min(sq.w,sq.h)*0.09; c.shadowOffsetY=o.shadow*Math.min(sq.w,sq.h)*0.035; c.fillStyle='#000'; c.fill(); c.restore(); }
   c.save(); shapePath(c,sq,o.shape,o.rad); c.clip(); c.filter=o.filter||'none'; c.imageSmoothingEnabled=true; c.imageSmoothingQuality='high';
   let img=src, cc=cr;
-  if(o.fish>0.001){ const fc=fishCanvas(src,cr,r.w,r.h,o.fish); if(fc){ img=fc; cc={sx:0,sy:0,sw:fc.width,sh:fc.height}; } }
+  const adj=o.adj&&(o.adj.expo||o.adj.contr!==1||o.adj.sat!==1)?o.adj:null;
+  if(o.fish>0.001||adj){ const fc=fishCanvas(src,cr,r.w,r.h,o.fish,adj); if(fc){ img=fc; cc={sx:0,sy:0,sw:fc.width,sh:fc.height}; } }
   c.drawImage(img,cc.sx,cc.sy,cc.sw,cc.sh,r.x,r.y,r.w,r.h); c.restore(); }
 // recorte para llenar el cuadro (cover) con encuadre y zoom
 function coverCrop(src,r,panX,panY,zoom){ const sw=src.displayWidth||src.videoWidth||src.naturalWidth||src.width, sh=src.displayHeight||src.videoHeight||src.naturalHeight||src.height;
