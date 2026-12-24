@@ -2330,6 +2330,43 @@ async function gifToMp4(file){
   return new File([target.buffer],file.name.replace(/\.gif$/i,'')+'.mp4',{type:'video/mp4'});
 }
 
+/* ---------- Videos del iPhone (.MOV en HEVC): si el navegador no los reproduce, se convierten a MP4 (H.264) aquí mismo ---------- */
+async function movToMp4(file,onProg){
+  if(!window.VideoEncoder||!window.Mp4Muxer) throw new Error('noenc');
+  const fs=await FrameSource.open(file); if(!fs) throw new Error('nodec');
+  try{
+    const rot=((fs.rot||0)%360+360)%360, side=rot%180!==0;
+    const f0=await fs.frameAt(0); if(!f0) throw new Error('nodec');
+    const fw=f0.displayWidth||f0.codedWidth, fh=f0.displayHeight||f0.codedHeight;
+    let ow=side?fh:fw, oh=side?fw:fh; const k=Math.min(1,2560/Math.max(ow,oh)); ow=Math.max(2,Math.round(ow*k/2)*2); oh=Math.max(2,Math.round(oh*k/2)*2);
+    const D=Math.max(0.1,fs.dur+(fs.P.length>1?fs.dur/(fs.P.length-1):1/30)), fps=clamp(Math.round((fs.P.length-1)/Math.max(0.01,fs.dur))||30,15,60);
+    let cfg=null; for(const codec of ['avc1.640033','avc1.640034','avc1.64003C','avc1.4D0033','avc1.640032','avc1.640028']) for(const hw of ['prefer-hardware','no-preference']){ if(cfg) break;
+      const c={codec,width:ow,height:oh,bitrate:Math.min(40e6,Math.max(8e6,ow*oh*fps*0.16)),framerate:fps,hardwareAcceleration:hw,avc:{format:'avc'}};
+      try{ if((await VideoEncoder.isConfigSupported(c)).supported) cfg=c; }catch(e){} }
+    if(!cfg) throw new Error('noenc');
+    // audio del video (si se puede leer)
+    let ab=null; try{ const ac=new OfflineAudioContext(2,1,48000); ab=await ac.decodeAudioData(await file.arrayBuffer()); }catch(e){ ab=null; }
+    let aC=null; if(ab&&window.AudioEncoder) for(const [codec,mux] of [['mp4a.40.2','aac'],['opus','opus']]){ try{ if((await AudioEncoder.isConfigSupported({codec,sampleRate:ab.sampleRate,numberOfChannels:2,bitrate:192000})).supported){ aC={codec,mux}; break; } }catch(e){} }
+    const target=new Mp4Muxer.ArrayBufferTarget(), mc={target,video:{codec:'avc',width:ow,height:oh,frameRate:fps},fastStart:'in-memory',firstTimestampBehavior:'offset'};
+    if(aC) mc.audio={codec:aC.mux,numberOfChannels:2,sampleRate:ab.sampleRate};
+    const mux=new Mp4Muxer.Muxer(mc); let err=null;
+    if(aC){ const ae=new AudioEncoder({output:(c,m)=>mux.addAudioChunk(c,m),error:e=>{ err=e; }}); ae.configure({codec:aC.codec,sampleRate:ab.sampleRate,numberOfChannels:2,bitrate:192000});
+      const L=ab.getChannelData(0), R=ab.numberOfChannels>1?ab.getChannelData(1):L, N=Math.min(ab.length,Math.round(D*ab.sampleRate)), sr=ab.sampleRate;
+      for(let o=0;o<N;o+=4096){ const len=Math.min(4096,N-o), data=new Float32Array(len*2); data.set(L.subarray(o,o+len),0); data.set(R.subarray(o,o+len),len);
+        const ad=new AudioData({format:'f32-planar',sampleRate:sr,numberOfFrames:len,numberOfChannels:2,timestamp:Math.round(o/sr*1e6),data}); ae.encode(ad); ad.close(); if(ae.encodeQueueSize>20) await tick(); }
+      await ae.flush(); ae.close(); }
+    const ve=new VideoEncoder({output:(c,m)=>mux.addVideoChunk(c,m),error:e=>{ err=e; }}); ve.configure(cfg);
+    const cv=document.createElement('canvas'); cv.width=ow; cv.height=oh; const x=cv.getContext('2d',{alpha:false});
+    const n=Math.max(1,Math.round(D*fps));
+    for(let i=0;i<n;i++){ if(err) throw err; const t=Math.min(i/fps,fs.dur);
+      const f=await fs.frameAt(t); if(f){ x.setTransform(1,0,0,1,0,0); x.translate(ow/2,oh/2); x.rotate(rot*Math.PI/180); const dw=side?oh:ow, dh=side?ow:oh; x.drawImage(f,-dw/2,-dh/2,dw,dh); }
+      const vf=new VideoFrame(cv,{timestamp:Math.round(i/fps*1e6),duration:Math.round(1e6/fps)}); ve.encode(vf,{keyFrame:i%Math.round(fps)===0}); vf.close();
+      if(i%5===0){ onProg&&onProg(i/n); } while(ve.encodeQueueSize>6&&!err) await tick(); }
+    await ve.flush(); ve.close(); if(err) throw err; mux.finalize();
+    return new File([target.buffer],file.name.replace(/\.[^.]+$/,'')+'.mp4',{type:'video/mp4'});
+  } finally { try{ fs.close(); }catch(e){} }
+}
+
 /* ================= Estela Post: publicaciones para Instagram en 2160 px (4K) ================= */
 const $=id=>document.getElementById(id), clamp=(v,a,b)=>Math.max(a,Math.min(b,v)), tick=()=>new Promise(r=>setTimeout(r,0));
 const fmt=s=>{ s=Math.max(0,s||0); return Math.floor(s/60)+':'+String(Math.floor(s%60)).padStart(2,'0'); };
@@ -2356,9 +2393,14 @@ async function addMedia(file){
   if(/^image\//.test(file.type)||/\.(png|jpe?g|webp|avif|heic|bmp)$/i.test(file.name)){
     const im=new Image(); im.src=url; try{ await im.decode(); }catch(e){ say('No pude abrir '+file.name); return null; } m.kind='img'; m.el=im; m.w=im.naturalWidth; m.h=im.naturalHeight;
     const mx=Math.max(m.w,m.h); if(mx>3200){ const s=3200/mx, c=document.createElement('canvas'); c.width=Math.round(m.w*s); c.height=Math.round(m.h*s); c.getContext('2d').drawImage(im,0,0,c.width,c.height); m.el=c; m.w=c.width; m.h=c.height; } }   // fotos de 48 MP: más ligeras, misma calidad en 4K
-  else { const v=document.createElement('video'); v.src=url; v.playsInline=true; v.muted=true; v.preload='auto'; v.loop=false;
+  else { let v=document.createElement('video'); v.src=url; v.playsInline=true; v.muted=true; v.preload='auto'; v.loop=false;
     await new Promise(r=>{ v.onloadeddata=r; v.onerror=r; setTimeout(r,8000); });
-    if(!v.videoWidth){ say('No pude abrir '+file.name+'. Usa MP4, MOV o WebM.'); return null; }
+    if(!v.videoWidth||window.__forceMov){                 // .MOV del iPhone (HEVC): este navegador no lo reproduce → se convierte a MP4
+      try{ say('Convirtiendo '+file.name+' a MP4… 0%'); const nf=await movToMp4(file,q=>say('Convirtiendo '+file.name+' a MP4… '+Math.round(q*100)+'%'));
+        URL.revokeObjectURL(url); file=nf; m.file=nf; m.url=URL.createObjectURL(nf); v=document.createElement('video'); v.src=m.url; v.playsInline=true; v.muted=true; v.preload='auto';
+        await new Promise(r=>{ v.onloadeddata=r; v.onerror=r; setTimeout(r,8000); }); say('Listo: '+m.name+' convertido.'); }
+      catch(e){ console.log('[post] mov',e); say(e&&e.message==='nodec'?'Tu compu no puede leer este video del iPhone (HEVC). En el iPhone: Ajustes → Cámara → Formatos → "Más compatible", y vuelve a grabar.':'No pude abrir '+file.name+'.'); return null; }
+      if(!v.videoWidth){ say('No pude abrir '+file.name+'.'); return null; } }
     m.kind='vid'; m.el=v; m.w=v.videoWidth; m.h=v.videoHeight; m.dur=v.duration||1; }
   MEDIA.set(id,m); return m;
 }
