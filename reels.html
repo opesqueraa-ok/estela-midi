@@ -113,6 +113,8 @@ input[type=color]{width:44px;height:28px;border:1px solid var(--line);border-rad
 #prmBox summary{cursor:pointer;font-size:12px;text-transform:uppercase;letter-spacing:.08em;color:var(--accent-2)}
 #prmBox select{background:var(--raise);color:var(--text);border:1px solid var(--line);border-radius:7px;padding:5px 6px;font:inherit;grid-column:1 / -1;width:100%}
 .presets{display:grid;grid-template-columns:1fr 1fr 1fr;gap:4px}
+.bpmRow{border:1px solid var(--line,rgba(255,255,255,.2));border-radius:9px;padding:6px 8px}.bpmRow.need{border-color:#f3a72c;box-shadow:0 0 0 2px rgba(243,167,44,.25)}
+.laneNames{display:grid;gap:4px;margin:4px 0}.laneNames input{width:100%}
 .presets button.on{background:var(--raise);border-color:var(--accent);color:var(--accent)}
 .row label small{color:var(--muted);opacity:.8;font-size:11px}
 .presets button{padding:6px 4px;font-size:12px}
@@ -151,14 +153,14 @@ input[type=color]{width:44px;height:28px;border:1px solid var(--line);border-rad
   <div id="msg"></div>
 
   <div class="sec open" data-short="Video"><h2><b>1</b> Tu video</h2><div class="body">
+    <div class="row bpmRow" id="bpmRow"><label for="bpm"><b>BPM del proyecto</b> <small>lo siguen todos los generadores</small></label><input type="number" id="bpm" min="40" max="300" step="1" style="width:84px"></div>
+    <p class="hint" id="bpmHint"></p>
     <div class="seg" id="orientSel"><button data-v="v">Reel (vertical 9:16)</button><button data-v="h">YouTube (horizontal 16:9)</button></div>
     <label class="slot" data-slot="roll"><strong>Grabación del piano roll</strong><span class="info"></span><input type="file" accept="video/*,.mp4,.mov,.webm,.mkv"></label>
     <label class="slot" data-slot="video"><strong>Video de entretenimiento</strong><span class="info"></span><input type="file" accept="video/*,image/gif,.mp4,.mov,.webm,.mkv,.m4v,.gif"></label>
     <label class="slot" data-slot="wav"><strong>Audio aparte (WAV)</strong><span class="info"></span><input type="file" accept="audio/*,.wav,.mp3,.flac,.aif,.aiff"></label>
     <label class="slot trkSlot" id="trkSlot"><strong>+ Pista de un instrumento (MIDI o WAV)</strong><span class="info">Opcional · para que un generador siga solo ese sonido (ej. hats.wav, drums.mid)</span><input type="file" multiple accept=".mid,.midi,audio/*,.wav,.mp3,.flac,.aif,.aiff"></label>
     <div id="trkList"></div>
-    <div class="row"><label for="bpm" title="Si el piano roll va más rápido o más lento que tu canción, escribe aquí su BPM">BPM de tu canción</label><input type="number" id="bpm" min="40" max="300" step="1" style="width:80px"></div>
-    <p class="hint" id="bpmHint"></p>
     <p class="hint" id="audSrc"></p>
     <p class="hint" id="anaState"></p>
     <div class="btns"><button id="rmRoll" type="button">Quitar grabación</button><button id="rmWav" type="button">Quitar WAV</button><button id="newVid" type="button">Nuevo video</button></div>
@@ -3164,6 +3166,97 @@ const GENS={
 const MS=[[],[[3,2]],[[2,1]],[[3,1]],[[0,1]],[[0,1],[3,2]],[[0,2]],[[0,3]],[[0,3]],[[0,2]],[[0,3],[1,2]],[[0,1]],[[3,1]],[[1,2]],[[3,2]],[]];
 function star4(c,x,y,s){ c.beginPath(); c.moveTo(x,y-s); c.quadraticCurveTo(x,y,x+s,y); c.quadraticCurveTo(x,y,x,y+s); c.quadraticCurveTo(x,y,x-s,y); c.quadraticCurveTo(x,y,x,y-s); c.fill(); }
 
+/* ================= Keys, Lanes y Espectro 3D ================= */
+DEF_PRM.laneMode='midi'; DEF_PRM.sway=0;
+const isBlackKey=p=>[1,3,6,8,10].includes(((p%12)+12)%12);
+const laneDefName=s=>String(s||'').replace(/\.(mid|midi)$/i,'').replace(/[_\-]+/g,' ').trim().toUpperCase()||'MIDI';
+function laneList(q){                                   // canales de Lanes: uno por MIDI, o uno por nota de un MIDI (batería en un solo archivo)
+  const ms=midis(); let L;
+  if(q&&q.laneMode==='note'){ const tr=ms[(+q.inst||1)-1]||ms[0]; if(!tr) return [];
+    L=[...new Set(tr.notes.map(n=>n.p))].sort((a,b)=>a-b).slice(0,8).map(p=>({tr,p,name:noteName(p)})); }
+  else L=ms.slice(0,8).map(tr=>({tr,p:null,name:laneDefName(tr.name)}));
+  L.forEach((l,i)=>{ const nm=q&&q.names&&q.names[i]; if(nm&&String(nm).trim()) l.name=String(nm).trim().toUpperCase(); }); return L; }
+function keysTracks(q){ const ms=midis(), n=q&&q.inst!=null&&q.inst!==''?+q.inst:1; if(!ms.length) return [];
+  if(n===0) return ms.map((tr,i)=>({tr,i})); const tr=ms[n-1]||ms[0]; return [{tr,i:ms.indexOf(tr)}]; }
+const KEY_W='#f6f6f4', KEY_B='#1d1f24';
+
+/* Espectro que gira en 3D de un lado a otro mientras reacciona */
+function spec3D(c,r,t,k,P,g,stars){
+  const sp=specAt(t), th=Math.sin(MT(t)*0.55)*(CP.sway*0.62), cs=Math.cos(th), sn=Math.sin(th);
+  const Wd=r.w*0.8, f=Wd*1.9, hor=r.y+r.h*0.34, base=r.y+r.h*0.84, bw=Wd/NB, dep=bw*0.7, items=[];
+  for(let b=0;b<NB;b++){ const xn=(b+0.5)/NB-0.5, X=xn*Wd, Xr=X*cs, Z=X*sn, s=f/(f+Z), v=clamp(sp[b]**1.2*g,0.015,1);
+    items.push({b,Z,s,x:r.x+r.w/2+Xr*s,y:hor+(base-hor)*s,h:v*(base-r.y-r.h*0.06)*s,w:bw*0.55*SZ()*s}); }
+  items.sort((a,b)=>b.Z-a.Z);
+  for(const it of items){ const side=sn*dep*it.s, x0=it.x-it.w/2, y0=it.y-it.h;
+    c.fillStyle=rgba(P.a,0.12); c.fillRect(x0,it.y+2*k,it.w,it.h*0.35);                          // reflejo
+    if(Math.abs(side)>0.5){ c.fillStyle=rgba(P.a,0.55); c.beginPath(); const sx=side>0?x0:x0+it.w; c.moveTo(sx,it.y); c.lineTo(sx,y0); c.lineTo(sx-side,y0-Math.abs(side)*0.35); c.lineTo(sx-side,it.y-Math.abs(side)*0.35); c.closePath(); c.fill(); }
+    c.fillStyle=rgba(P.a,0.75); c.beginPath(); c.moveTo(x0,y0); c.lineTo(x0+it.w,y0); c.lineTo(x0+it.w-side*0.6,y0-it.w*0.3); c.lineTo(x0-side*0.6,y0-it.w*0.3); c.closePath(); c.fill();   // tapa
+    c.fillStyle=rgba(P.a,0.95); c.fillRect(x0,y0,it.w,it.h);
+    if(stars){ c.fillStyle=rgba(P.b,1); star4(c,it.x,y0-7*k*it.s,Math.max(3*k,it.w*0.55)); } }
+  c.strokeStyle=rgba(P.a,0.25); c.lineWidth=1*k; c.beginPath(); const e0=-Wd/2, e1=Wd/2; for(const [X,i] of [[e0,0],[e1,1]]){ const s=f/(f+X*sn), x=r.x+r.w/2+X*cs*s, y=hor+(base-hor)*s; i?c.lineTo(x,y):c.moveTo(x,y); } c.stroke();
+}
+{ const e=GENS.espectro.draw, b=GENS.barras.draw;
+  GENS.espectro.draw=function(c,r,t,k,P,g){ if(CP&&CP.sway>0) return spec3D(c,r,t,k,P,g,true); return e.call(this,c,r,t,k,P,g); };
+  GENS.barras.draw=function(c,r,t,k,P,g){ if(CP&&CP.sway>0) return spec3D(c,r,t,k,P,g,false); return b.call(this,c,r,t,k,P,g); }; }
+
+Object.assign(GENS,{
+  keys:{name:'Keys',desc:'Piano: las notas caen y se iluminan al tocar',
+    draw(c,r,t,k,P,g){ const TS=keysTracks(CP); if(!TS.length){ msgBox(c,r,k,P,'Sube el MIDI en 1 Tu video'); return; }
+      let pmin=127, pmax=0; for(const {tr} of TS) for(const n of tr.notes){ if(n.p<pmin) pmin=n.p; if(n.p>pmax) pmax=n.p; } if(pmin>pmax){ pmin=48; pmax=72; }
+      const span=clamp(Math.max(pmax-pmin+6,Math.round(48*(CP?CP.amount:1))),12,88), mid=(pmin+pmax)/2;     // lo que tocas queda en el centro
+      let lo=Math.round(mid-span/2), hi=lo+span; lo=Math.max(0,lo); hi=Math.min(127,hi); while(lo>0&&isBlackKey(lo)) lo--; while(hi<127&&isBlackKey(hi)) hi++;
+      const whites=[], widx={}; for(let p=lo;p<=hi;p++) if(!isBlackKey(p)){ widx[p]=whites.length; whites.push(p); }
+      const ww=r.w/whites.length, bkw=ww*0.6, kbH=clamp(r.h*0.34*SZ(),r.h*0.12,r.h*0.7), kbT=r.y+r.h-kbH, laneH=kbT-r.y, ink=P.text, win=8/(CP&&CP.speed||1);
+      const KX=p=>isBlackKey(p)?{x:r.x+(widx[p-1]+1)*ww-bkw/2,w:bkw}:{x:r.x+widx[p]*ww,w:ww};
+      const on=new Map();
+      c.save(); c.beginPath(); c.rect(r.x,r.y,r.w,r.h); c.clip();
+      c.fillStyle=rgba(ink,0.035); c.fillRect(r.x,r.y,r.w,laneH);
+      for(const p of whites){ const x=KX(p).x; if(p%12===0||p%12===5){ c.fillStyle=rgba(ink,p%12===0?0.2:0.08); c.fillRect(x,r.y,1*k,laneH); } }
+      for(const {tr,i} of TS){ const md=tr.midi, tt=t-tr.off, bN=beatAt(md,tt), col=TS.length>1?hueShift(P.b,i*58):P.b;
+        for(const n of tr.notes){ if(n.p<lo||n.p>hi) continue; const b0=beatAt(md,n.t0)-bN, b1=beatAt(md,n.t1)-bN; if(b1<0||b0>win) continue;
+          const isOn=tt>=n.t0&&tt<n.t1; if(isOn){ const e=Math.exp(-(tt-n.t0)*7)*g, o=on.get(n.p); if(!o||o.e<e) on.set(n.p,{col,e}); }
+          const kr=KX(n.p), nw=kr.w*(isBlackKey(n.p)?0.92:0.78), x=kr.x+(kr.w-nw)/2, y0=kbT-Math.max(0,b0)/win*laneH, y1=kbT-Math.min(win,b1)/win*laneH;
+          c.fillStyle=isOn?rgba(col,1):rgba(ink,0.7); rrect(c,x,y1,nw,Math.max(2*k,y0-y1),2.5*k*SZ()); c.fill();
+          if(isOn){ const gr=c.createLinearGradient(0,kbT-40*k,0,kbT); gr.addColorStop(0,rgba(col,0)); gr.addColorStop(1,rgba(col,0.55)); c.fillStyle=gr; c.fillRect(kr.x,kbT-40*k,kr.w,40*k); } } }
+      for(const p of whites){ const {x,w}=KX(p), o=on.get(p); c.fillStyle=o?rgba(o.col,1):KEY_W; c.fillRect(x,kbT,w-1*k,kbH);
+        if(o&&o.e>0.02){ c.fillStyle='rgba(255,255,255,'+(0.45*o.e).toFixed(3)+')'; c.fillRect(x,kbT,w-1*k,kbH); }
+        c.fillStyle='rgba(0,0,0,0.22)'; c.fillRect(x+w-1*k,kbT,1*k,kbH); c.fillStyle='rgba(0,0,0,0.12)'; c.fillRect(x,r.y+r.h-4*k,w-1*k,4*k);
+        if(p%12===0){ c.fillStyle=o?'#fff':'rgba(0,0,0,0.55)'; c.font='500 '+Math.round(clamp(ww*0.32,8*k,15*k))+'px '+MONO; c.textAlign='center'; c.fillText(noteName(p),x+w/2,r.y+r.h-9*k); } }
+      for(let p=lo;p<=hi;p++){ if(!isBlackKey(p)||widx[p-1]==null) continue; const {x,w}=KX(p), o=on.get(p), bh=kbH*0.62;
+        c.fillStyle='rgba(0,0,0,0.25)'; c.fillRect(x+1.5*k,kbT,w,bh+2*k); c.fillStyle=o?rgba(o.col,1):KEY_B; c.fillRect(x,kbT,w,bh);
+        c.fillStyle=o?'rgba(255,255,255,0.25)':'rgba(255,255,255,0.1)'; c.fillRect(x+w*0.15,kbT+bh-5*k,w*0.7,3*k); }
+      c.fillStyle=rgba(P.b,1); c.shadowColor=rgba(P.b,0.8); c.shadowBlur=10*k; c.fillRect(r.x,kbT-1.5*k,r.w,3*k); c.shadowBlur=0;
+      c.restore(); }},
+  lanes:{name:'Lanes',desc:'Carriles en 3D: un canal por instrumento',
+    draw(c,r,t,k,P,g){ const L=laneList(CP), n=L.length; if(!n){ msgBox(c,r,k,P,'Sube un MIDI por instrumento en 1 Tu video'); return; }
+      const ink=P.text, bh=clamp(r.h*0.12,18*k,56*k), pad=7*k, yHit=r.y+r.h-bh-pad*2.4, yTop=r.y+r.h*0.04, cx=r.x+r.w/2, wNear=r.w*0.47, sFar=clamp(0.32/SZ(),0.12,0.8), K=1/sFar-1, win=8/(CP&&CP.speed||1);
+      const S=z=>1/(1+z*K), Y=z=>yHit-(yHit-yTop)*(1-S(z))/(1-sFar), X=(e,z)=>cx+(e/n-0.5)*2*wNear*S(z);
+      const quad=(e0,e1,z0,z1)=>{ c.beginPath(); c.moveTo(X(e0,z0),Y(z0)); c.lineTo(X(e1,z0),Y(z0)); c.lineTo(X(e1,z1),Y(z1)); c.lineTo(X(e0,z1),Y(z1)); c.closePath(); };
+      c.save(); c.beginPath(); c.rect(r.x,r.y,r.w,r.h); c.clip();
+      quad(0,n,0,1); c.fillStyle=rgba(ink,0.04); c.fill(); for(let i=1;i<n;i+=2){ quad(i,i+1,0,1); c.fillStyle=rgba(ink,0.03); c.fill(); }
+      const md0=L[0].tr.midi, bN0=beatAt(md0,t-L[0].tr.off), num=md0.num||4;
+      for(let b=Math.ceil(bN0);b<=bN0+win;b++){ const z=(b-bN0)/win; c.strokeStyle=rgba(ink,b%num===0?0.2:0.07); c.lineWidth=(b%num===0?1.4:1)*k; c.beginPath(); c.moveTo(X(0,z),Y(z)); c.lineTo(X(n,z),Y(z)); c.stroke(); }
+      c.strokeStyle=rgba(ink,0.35); c.lineWidth=1.2*k; for(let e=0;e<=n;e++){ c.beginPath(); c.moveTo(X(e,0),yHit); c.lineTo(X(e,1),Y(1)); c.stroke(); }
+      const env=new Float32Array(n), notes=[];
+      L.forEach((l,i)=>{ const md=l.tr.midi, tt=t-l.tr.off, bN=beatAt(md,tt);
+        for(const nt of l.tr.notes){ if(l.p!=null&&nt.p!==l.p) continue; const b0=beatAt(md,nt.t0)-bN, b1=Math.max(beatAt(md,nt.t1)-bN,b0+0.45);
+          if(tt>=nt.t0){ const held=tt<nt.t1, e=held?1:Math.exp(-(tt-nt.t1)*6); if(tt-nt.t0<2) env[i]=Math.max(env[i],held?Math.max(0.75,Math.exp(-(tt-nt.t0)*4)):e*0.75); }
+          const z0=b0/win, z1=b1/win; if(z1<0||z0>1) continue; notes.push({i,z0:Math.max(0,z0),z1:Math.min(1,z1),on:tt>=nt.t0&&tt<nt.t1+0.06}); } });
+      notes.sort((a,b)=>b.z1-a.z1);
+      for(const q of notes){ const m=0.13, e0=q.i+m, e1=q.i+1-m, th=11*k*S(q.z0)*SZ();
+        c.fillStyle=q.on?rgba(P.b,0.75):rgba(ink,0.5); c.beginPath(); c.moveTo(X(e0,q.z0),Y(q.z0)); c.lineTo(X(e1,q.z0),Y(q.z0)); c.lineTo(X(e1,q.z0),Y(q.z0)+th); c.lineTo(X(e0,q.z0),Y(q.z0)+th); c.closePath(); c.fill();
+        quad(e0,e1,q.z0,q.z1); c.fillStyle=q.on?rgba(P.b,1):rgba(ink,0.92); c.fill(); }
+      for(let i=0;i<n;i++) if(env[i]>0.02){ const gr=c.createLinearGradient(0,yHit,0,Y(0.16)); gr.addColorStop(0,rgba(P.b,0.55*env[i]*Math.min(1,g))); gr.addColorStop(1,rgba(P.b,0)); quad(i,i+1,0,0.16); c.fillStyle=gr; c.fill();
+        c.fillStyle=rgba(P.b,env[i]); c.fillRect(X(i,0),yHit-2*k,X(i+1,0)-X(i,0),4*k); }
+      c.fillStyle=rgba(ink,0.9); c.fillRect(X(0,0)-pad,yHit-1.5*k,X(n,0)-X(0,0)+2*pad,3*k);
+      const gap=Math.min(8*k,r.w*0.012), bw=(r.w-gap*(n+1))/n, by=r.y+r.h-bh-pad;
+      c.textAlign='center'; c.textBaseline='middle';
+      for(let i=0;i<n;i++){ const x=r.x+gap+i*(bw+gap), e=env[i];
+        rrect(c,x,by,bw,bh,5*k); c.fillStyle=e>0.02?rgba(P.b,0.18+0.82*e):rgba(ink,0.03); c.fill(); c.strokeStyle=e>0.02?rgba(P.b,0.9):rgba(ink,0.4); c.lineWidth=1.2*k; c.stroke();
+        const nm=L[i].name, fs=Math.min(bh*0.42,bw/Math.max(3,nm.length*0.66)); c.font='700 '+Math.round(fs)+'px '+MONO; c.fillStyle=e>0.45?'#fff':rgba(ink,0.85); c.fillText(nm,x+bw/2,by+bh/2+1*k); }
+      c.restore(); }}
+});
+
 
 /* ---------- Tablero: cuadrícula de 24 columnas; el video va en medio y los generadores alrededor ---------- */
 const GU=45;
@@ -3611,7 +3704,8 @@ const PRM_UI=[
     ['amount','Cantidad','puntos, líneas',0.25,3,0.05,'x'],
     ['size','Tamaño','',0.3,3,0.05,'x'],
     ['thick','Grosor','de líneas',0.3,4,0.05,'x'],
-    ['echo','Rastro','copias atrás',0,6,1,'n']]],
+    ['echo','Rastro','copias atrás',0,6,1,'n'],
+    ['sway','Giro 3D','de lado a lado',0,1,0.01,'%']]],
   ['look','Color',true,[
     ['color','Color','','sel',[['auto','Principal + acento'],['a','Solo principal'],['b','Solo acento'],['white','Blanco'],['custom','Elegir…']]],
     ['c1','Color 1','','col'],['c2','Color 2','','col'],
@@ -3635,6 +3729,18 @@ function buildPrm(p){
     for(const [v,lab] of opts){ const b=document.createElement('button'); b.type='button'; b.textContent=lab; b.classList.toggle('on',cur===v);
       b.onclick=()=>{ p.prm=p.prm||{}; p.prm.inst=+v; p.prm.src='auto'; persist(); buildPrm(p); }; pr.appendChild(b); }
     box.appendChild(pr); }
+  if(p.type==='keys'||p.type==='lanes'){ const ms=midis(), mk2=(par,lab,on,fn)=>{ const b=document.createElement('button'); b.type='button'; b.textContent=lab; b.classList.toggle('on',on); b.onclick=()=>{ p.prm=p.prm||{}; fn(); persist(); buildPrm(p); }; par.appendChild(b); };
+    const info=document.createElement('p'); info.className='hint'; info.textContent='Tempo: '+(R.bpm?R.bpm+' BPM (el del proyecto)':'el del MIDI — escribe el BPM del proyecto en 1 Tu video')+'. Velocidad = qué tan rápido llegan las notas · '+(p.type==='keys'?'Cantidad = cuántas teclas se ven':'Tamaño = profundidad'); box.appendChild(info);
+    if(!ms.length){ const h=document.createElement('p'); h.className='hint'; h.textContent=p.type==='lanes'?'Sube un MIDI por instrumento en 1 Tu video (ej. kick.mid, snare.mid, bass.mid). Cada uno es un canal.':'Sube el MIDI en 1 Tu video.'; box.appendChild(h); }
+    if(p.type==='lanes'){ const pr=document.createElement('div'); pr.className='presets'; pr.style.gridTemplateColumns='1fr 1fr';
+      mk2(pr,'Un canal por MIDI',q.laneMode!=='note',()=>{ p.prm.laneMode='midi'; }); mk2(pr,'Un canal por nota',q.laneMode==='note',()=>{ p.prm.laneMode='note'; }); box.appendChild(pr); }
+    if(ms.length&&(p.type==='keys'||q.laneMode==='note')){ const pr=document.createElement('div'); pr.className='presets'; pr.title='Qué MIDI muestra';
+      ms.forEach((tr,i)=>mk2(pr,instName(i+1),(+q.inst||(p.type==='keys'&&q.inst===0?0:1))===i+1&&!(p.type==='keys'&&q.inst===0),()=>{ p.prm.inst=i+1; }));
+      if(p.type==='keys'&&ms.length>1) mk2(pr,'Todos',q.inst===0,()=>{ p.prm.inst=0; }); box.appendChild(pr); }
+    if(p.type==='lanes'){ const L=laneList(q); if(L.length){ const nb=document.createElement('div'); nb.className='laneNames';
+      L.forEach((l,i)=>{ const row=document.createElement('div'); row.className='row'; row.innerHTML='<label>Canal '+(i+1)+' <small>'+(l.p!=null?noteName(l.p):String(l.tr.name).replace(/\.(mid|midi)$/i,''))+'</small></label>';
+        const inp=document.createElement('input'); inp.type='text'; inp.maxLength=10; inp.value=l.name; inp.oninput=()=>{ p.prm=p.prm||{}; const a=(p.prm.names||[]).slice(); a[i]=inp.value; p.prm.names=a; persist(); }; row.appendChild(inp); nb.appendChild(row); });
+      box.appendChild(nb); } } }
   if(!G.text){ const pr=document.createElement('div'); pr.className='presets';
     for(const [k2,lab,tip] of [['picos','Picos','Sube de golpe y baja rápido'],['suave','Suave','Se mueve con calma'],['normal','Normal','Como viene']]){ const b=document.createElement('button'); b.type='button'; b.textContent=lab; b.title=tip; b.onclick=()=>{ p.prm=Object.assign({},p.prm||{},PRESETS[k2]); persist(); buildPrm(p); }; pr.appendChild(b); }
     box.appendChild(pr); }
@@ -3646,6 +3752,7 @@ function buildPrm(p){
   const inner=document.createElement('div'); inner.className='prmTab';
   for(const it of T[3]){ const [key,lab,help,a,b,step,u]=it, row=document.createElement('div'); row.className='row';
     if((key==='c1'||key==='c2')&&q.color!=='custom') continue;
+    if(key==='sway'&&p.type!=='espectro'&&p.type!=='barras') continue;
     const L='<label>'+lab+(help?' <small>'+help+'</small>':'')+'</label>';
     if(key==='src'){ row.innerHTML=L+'<span></span>'; const sl=document.createElement('select');
       const add=(par,v,l)=>{ const o=document.createElement('option'); o.value=v; o.textContent=l; par.appendChild(o); };
@@ -3671,7 +3778,7 @@ function buildPrm(p){
 function outFps(){ return R.fps||srcFps; }
 function refreshUI(){
   for(const k of ['video','roll','wav']){ const sl=document.querySelector('.slot[data-slot="'+k+'"]'), inf=slotInfo(k); sl.classList.toggle('has',!!inf); sl.querySelector('.info').textContent=inf||SLOT_HINT[k]; }
-  { const fb=fileBpm(); $('bpm').placeholder=fb?String(Math.round(fb*10)/10):'ej. 114'; $('bpmHint').textContent=R.bpm?'Usando '+R.bpm+' BPM. Borra el número para volver al del MIDI.':fb?'Vacío = '+(Math.round(fb*10)/10)+' BPM (lo que dice el MIDI'+(TRK.size?'':' o el audio')+'). Si va desfasado, escribe el BPM real.':''; }
+  { const fb=fileBpm(); $('bpmRow').classList.toggle('need',!R.bpm&&(midis().length>0||R.pieces.some(p=>p.type==='keys'||p.type==='lanes'||p.type==='secuenciador'))); $('bpm').placeholder=fb?String(Math.round(fb*10)/10):'ej. 114'; $('bpmHint').textContent=R.bpm?'Usando '+R.bpm+' BPM. Borra el número para volver al del MIDI.':fb?'Vacío = '+(Math.round(fb*10)/10)+' BPM (lo que dice el MIDI'+(TRK.size?'':' o el audio')+'). Si va desfasado, escribe el BPM real.':''; }
   $('rmWav').hidden=!F.wav; $('rmRoll').hidden=!F.roll;
   { const ss=songSrc(), nm={roll:'la grabación del piano roll',midi:'el MIDI',wav:'el WAV',video:'tu video',audio:'el audio'}[ss];
     $('audSrc').textContent=(!F.video&&!F.wav&&!F.roll?'':F.wav?'Suena el WAV.':F.roll&&!F.roll.noAudio?'Suena el audio de la grabación del piano roll.':'Suena el audio de tu video.')+(ss?' Duración: la marca '+nm+' ('+fmt(vidDur())+').':'')+(vLoops()?' Tu video ('+fmt(videoLen())+') se repite.':'')+(vLoops()&&!F.wav&&!F.roll?' Ojo: el audio de tu video se acaba antes; sube el WAV.':''); }
